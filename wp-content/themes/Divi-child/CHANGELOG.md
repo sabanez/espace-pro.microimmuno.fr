@@ -2,6 +2,15 @@
 
 Solo se documentan los cambios hechos a partir de esta fecha; el historial anterior del tema no está recogido aquí.
 
+## 2026-11-17
+
+### Añadido (`functions.php`)
+- **Limpieza de la query string en las URLs de audio.** El shortcode `[audio]` de WordPress añade `?_=N` al MP3; en este sitio cualquier archivo de `uploads` con query string acaba en un 302 a la home, por lo que el reproductor recibía HTML y fallaba (`DEMUXER_ERROR_COULD_NOT_OPEN`, "Error 4") en `/podcast-capsule-de-formation-formule-eid/`.
+  - Filtro `wp_audio_shortcode` (prioridad 99) que limpia el `src`.
+  - Respaldo con buffer de salida en `template_redirect` (prioridad 1): limpia el `src` de `<audio>`/`<source>` con extensión de audio en el HTML final. Solo front-end. Envía la cabecera `X-Audio-Fix: 1` para diagnóstico.
+  - Probado en producción: la cabecera aparece y el `src` sale sin `?_=1`.
+  - Pendiente: la causa real (qué regla redirige los archivos de `uploads` con query string; no es código del repo) sigue sin localizar. El MP3 se sirve además sin `Content-Length`/`Accept-Ranges`.
+
 ## 2026-11-10
 
 ### Añadido (`functions.php`)

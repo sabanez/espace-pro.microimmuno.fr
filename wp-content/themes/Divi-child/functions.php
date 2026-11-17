@@ -228,3 +228,51 @@ add_action('ihc_action_general_init', function () {
         remove_all_actions('ihc_action_general_init');
     }
 }, 1);
+
+/**
+ * Quitar la query string de las URLs de los archivos de audio.
+ *
+ * El shortcode [audio] de WordPress añade "?_=N" a la URL del archivo (cache-buster
+ * de MediaElement.js). En este sitio cualquier archivo de uploads con query string
+ * acaba en un 302 a la home, así que el navegador recibe HTML en vez del MP3 y el
+ * reproductor falla (DEMUXER_ERROR_COULD_NOT_OPEN / "Error 4").
+ *
+ * Se limpia el atributo src de <audio> y <source> en el HTML generado por el shortcode.
+ */
+add_filter('wp_audio_shortcode', function ($html) {
+    return preg_replace_callback(
+        '/(\bsrc=["\'])([^"\']+?\.(?:mp3|m4a|ogg|oga|wav|flac|aac)|[^"\']+?\.(?:mp3|m4a|ogg|oga|wav|flac|aac)\?[^"\']*)(["\'])/i',
+        function ($m) {
+            return $m[1] . strtok($m[2], '?') . $m[3];
+        },
+        $html
+    );
+}, 99);
+
+/**
+ * Respaldo: limpiar la query string de los audios en el HTML final de la página.
+ *
+ * Cubre los casos en que el <audio> no pasa por el filtro 'wp_audio_shortcode'
+ * (módulo de audio de Divi, filtros "override", etc.). Solo actúa en el front-end.
+ * La cabecera X-Audio-Fix permite comprobar con curl que este código está activo.
+ */
+add_action('template_redirect', function () {
+    if (is_admin() || wp_doing_ajax() || is_feed()) {
+        return;
+    }
+    if (!headers_sent()) {
+        header('X-Audio-Fix: 1');
+    }
+    ob_start(function ($html) {
+        if (stripos($html, '<audio') === false) {
+            return $html;
+        }
+        return preg_replace_callback(
+            '/(<(?:audio|source)\b[^>]*?\bsrc=["\'])([^"\']+?\.(?:mp3|m4a|ogg|oga|wav|flac|aac))\?[^"\']*(["\'])/i',
+            function ($m) {
+                return $m[1] . $m[2] . $m[3];
+            },
+            $html
+        );
+    });
+}, 1);
