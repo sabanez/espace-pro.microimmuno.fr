@@ -160,11 +160,25 @@ class IFMIG_Admin
     {
         return array(
             'gifts'        => sanitize_textarea_field($in['gifts'] ?? ''),
+            'reminder_days' => absint($in['reminder_days'] ?? 0),
+            'reminder_max'  => min(10, absint($in['reminder_max'] ?? 0)),
             'one_per_user' => empty($in['one_per_user']) ? 0 : 1,
             'levels'       => preg_replace('/[^0-9,]/', '', (string) ($in['levels'] ?? '')),
             'form_page_id' => absint($in['form_page_id'] ?? 0),
             'notify_to'    => sanitize_text_field($in['notify_to'] ?? ''),
         );
+    }
+
+    /** Resumen de stock restante bajo el textarea de regalos. */
+    private static function stock_summary()
+    {
+        $items = array();
+        foreach (IFMIG_Settings::gift_defs() as $key => $def) {
+            if ($def['stock'] !== null) {
+                $items[] = sprintf('%s: %d/%d', esc_html($def['label']), IFMIG_Settings::remaining($key), $def['stock']);
+            }
+        }
+        return $items ? '<p class="description"><strong>Stock restante:</strong> ' . implode(' · ', $items) . '</p>' : '';
     }
 
     public static function page_settings()
@@ -177,8 +191,9 @@ class IFMIG_Admin
         echo '<div class="wrap"><h1>Ajustes · Cadeaux IFMi</h1><form method="post" action="options.php">';
         settings_fields('ifmig');
         echo '<table class="form-table">';
-        printf('<tr><th>Regalos</th><td><textarea name="%s[gifts]" rows="5" cols="50">%s</textarea><p class="description">Uno por línea: <code>clave|Etiqueta</code>. No cambies la clave una vez en uso.</p></td></tr>', esc_attr($n), esc_textarea($s['gifts']));
+        printf('<tr><th>Regalos</th><td><textarea name="%s[gifts]" rows="5" cols="50">%s</textarea><p class="description">Uno por línea: <code>clave|Etiqueta</code> o <code>clave|Etiqueta|stock</code> (sin stock = ilimitado). No cambies la clave una vez en uso.</p>%s</td></tr>', esc_attr($n), esc_textarea($s['gifts']), self::stock_summary());
         printf('<tr><th>IDs de membresía</th><td><input name="%s[levels]" value="%s" class="regular-text"><p class="description">Separados por comas. Vacío = todas.</p></td></tr>', esc_attr($n), esc_attr($s['levels']));
+        printf('<tr><th>Recordatorio</th><td>Cada <input type="number" min="0" name="%1$s[reminder_days]" value="%2$d" style="width:70px"> días (0 = desactivado), máximo <input type="number" min="0" max="10" name="%1$s[reminder_max]" value="%3$d" style="width:70px"> avisos por solicitud.</td></tr>', esc_attr($n), (int) $s['reminder_days'], (int) $s['reminder_max']);
         printf('<tr><th>Límite</th><td><label><input type="checkbox" name="%s[one_per_user]" value="1" %s> Un único regalo por usuario (las renovaciones no generan otro)</label></td></tr>', esc_attr($n), checked(!empty($s['one_per_user']), true, false));
         echo '<tr><th>Página del formulario</th><td>' . wp_dropdown_pages(array(
             'name' => $n . '[form_page_id]', 'selected' => (int) $s['form_page_id'], 'show_option_none' => '— seleccionar —', 'echo' => 0,

@@ -72,7 +72,9 @@ class IFMIG_Form
 
         wp_enqueue_style('ifmig', IFMIG_URL . 'assets/style.css', array(), IFMIG_VERSION);
 
-        if ($status === 'error') {
+        if ($status === 'stock') {
+            $out .= '<div class="ifmig-notice ifmig-error">Ce cadeau n\'est malheureusement plus disponible. Veuillez en choisir un autre.</div>';
+        } elseif ($status === 'error') {
             $out .= '<div class="ifmig-notice ifmig-error">Veuillez choisir un cadeau et compléter les champs obligatoires.</div>';
         }
 
@@ -94,9 +96,11 @@ class IFMIG_Form
 
         $out .= '<fieldset class="ifmig-gifts"><legend><strong>Votre cadeau</strong></legend>';
         foreach (IFMIG_Settings::gifts() as $key => $label) {
-            $out .= sprintf(
-                '<label><input type="radio" name="gift" value="%s" required %s> %s</label>',
-                esc_attr($key), checked($chosen, $key, false), esc_html($label)
+            $soldout = IFMIG_Settings::remaining($key) === 0;
+            $out    .= sprintf(
+                '<label><input type="radio" name="gift" value="%s" required %s %s> %s%s</label>',
+                esc_attr($key), checked($chosen, $key, false), disabled($soldout, true, false), esc_html($label),
+                $soldout ? ' <em>(épuisé)</em>' : ''
             );
         }
         $out .= '</fieldset><fieldset><legend><strong>Adresse de livraison</strong></legend>';
@@ -141,8 +145,11 @@ class IFMIG_Form
         }
 
         $request = IFMIG_DB::get_pending_for_user($uid, $id);
-        if (!$request || !IFMIG_DB::save_choice($id, $uid, $data + array('gift_key' => $gift))) {
-            wp_safe_redirect(add_query_arg('ifmig', 'error', $back));
+        $result  = $request ? IFMIG_DB::save_choice($id, $uid, $data + array('gift_key' => $gift)) : 'fail';
+        if ($result !== 'ok') {
+            // Se conservan los datos escritos para no obligar a rellenar de nuevo.
+            set_transient('ifmig_flash_' . $uid, array('values' => $data, 'gift' => ''), 5 * MINUTE_IN_SECONDS);
+            wp_safe_redirect(add_query_arg('ifmig', $result === 'stock' ? 'stock' : 'error', $back));
             exit;
         }
 

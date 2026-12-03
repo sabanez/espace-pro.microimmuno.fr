@@ -36,17 +36,20 @@ class IFMIG_Trigger
         return (bool) apply_filters('ifmig_is_eligible', $eligible, $uid, $lid);
     }
 
-    private static function email_user($uid, $request_id)
+    public static function email_user($uid, $request_id, $reminder = false)
     {
         $user = get_userdata($uid);
         $url  = IFMIG_Settings::form_url($request_id);
         if (!$user || !$url) {
             return;
         }
-        $subject = 'Choisissez votre cadeau d\'adhésion';
-        $body    = "Bonjour,\n\nMerci pour votre adhésion. Vous pouvez dès maintenant choisir votre cadeau et nous indiquer l'adresse de livraison :\n\n"
+        $subject = $reminder ? 'Rappel : choisissez votre cadeau d\'adhésion' : 'Choisissez votre cadeau d\'adhésion';
+        $intro   = $reminder
+            ? "Vous n'avez pas encore choisi votre cadeau d'adhésion. Il vous suffit de le sélectionner et de nous indiquer l'adresse de livraison :"
+            : "Merci pour votre adhésion. Vous pouvez dès maintenant choisir votre cadeau et nous indiquer l'adresse de livraison :";
+        $body    = "Bonjour,\n\n" . $intro . "\n\n"
             . esc_url_raw($url) . "\n\nCordialement,\nL'équipe IFMi";
-        wp_mail($user->user_email, $subject, $body);
+        return wp_mail($user->user_email, $subject, $body);
     }
 
     public static function enqueue()

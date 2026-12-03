@@ -43,6 +43,8 @@ class IFMIG_DB
             created_at datetime NOT NULL,
             chosen_at datetime DEFAULT NULL,
             shipped_at datetime DEFAULT NULL,
+            reminder_count tinyint(3) unsigned NOT NULL DEFAULT 0,
+            last_reminder_at datetime DEFAULT NULL,
             PRIMARY KEY  (id),
             UNIQUE KEY ref (ref),
             KEY user_status (user_id,status),
@@ -122,18 +124,68 @@ class IFMIG_DB
         ));
     }
 
-    /** Guarda la elección solo si sigue pendiente (evita doble envío). */
+    /** Unidades ya comprometidas de un regalo (elegidas o enviadas). */
+    public static function count_gift($key)
+    {
+        global $wpdb;
+        return (int) $wpdb->get_var($wpdb->prepare(
+            'SELECT COUNT(*) FROM ' . self::table() . " WHERE gift_key = %s AND status IN ('chosen','shipped')",
+            $key
+        ));
+    }
+
+    /**
+     * Guarda la elección solo si sigue pendiente (evita doble envío) y hay stock.
+     * El bloqueo serializa comprobación de stock + escritura para que dos médicos
+     * no se lleven la última unidad a la vez.
+     *
+     * @return string 'ok' | 'stock' | 'fail'
+     */
     public static function save_choice($id, $uid, array $data)
     {
         global $wpdb;
-        $data['status']    = 'chosen';
-        $data['chosen_at'] = current_time('mysql');
-        $updated = $wpdb->update(
-            self::table(),
-            $data,
-            array('id' => $id, 'user_id' => $uid, 'status' => 'pending')
-        );
-        return (bool) $updated;
+        $locked = (bool) $wpdb->get_var("SELECT GET_LOCK('ifmig_stock', 5)");
+        if (!$locked) {
+            return 'fail';
+        }
+        try {
+            $remaining = IFMIG_Settings::remaining($data['gift_key']);
+            if ($remaining !== null && $remaining < 1) {
+                return 'stock';
+            }
+            $data['status']    = 'chosen';
+            $data['chosen_at'] = current_time('mysql');
+            $updated = $wpdb->update(
+                self::table(),
+                $data,
+                array('id' => $id, 'user_id' => $uid, 'status' => 'pending')
+            );
+            return $updated ? 'ok' : 'fail';
+        } finally {
+            $wpdb->query("SELECT RELEASE_LOCK('ifmig_stock')");
+        }
+    }
+
+    /** Pendientes que toca recordar: sin elegir desde hace $days días y con menos de $max avisos. */
+    public static function due_for_reminder($days, $max, $limit = 100)
+    {
+        global $wpdb;
+        $cutoff = gmdate('Y-m-d H:i:s', current_time('timestamp') - $days * DAY_IN_SECONDS);
+        return $wpdb->get_results($wpdb->prepare(
+            'SELECT * FROM ' . self::table() . "
+             WHERE status = 'pending' AND reminder_count < %d AND COALESCE(last_reminder_at, created_at) <= %s
+             ORDER BY id ASC LIMIT %d",
+            $max, $cutoff, $limit
+        ));
+    }
+
+    public static function mark_reminded($id)
+    {
+        global $wpdb;
+        $wpdb->query($wpdb->prepare(
+            'UPDATE ' . self::table() . ' SET reminder_count = reminder_count + 1, last_reminder_at = %s WHERE id = %d',
+            current_time('mysql'), $id
+        ));
     }
 
     public static function mark_shipped(array $ids)

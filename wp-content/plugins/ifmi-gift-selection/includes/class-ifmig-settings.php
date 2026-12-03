@@ -13,10 +13,14 @@ class IFMIG_Settings
     public static function defaults()
     {
         return array(
-            // Un regalo por línea con formato "clave|Etiqueta". La clave no debe cambiar una vez en uso.
+            // Un regalo por línea: "clave|Etiqueta" o "clave|Etiqueta|stock". Sin stock = ilimitado.
+            // La clave no debe cambiar una vez en uso.
             'gifts'        => "regalo_1|Cadeau 1\nregalo_2|Cadeau 2\nregalo_3|Cadeau 3",
             // IDs de membresía (UMP) que dan derecho a regalo, separados por comas. Vacío = todas.
             'levels'       => '',
+            // Recordatorio: días sin elegir antes de cada aviso (0 = desactivado) y máximo de avisos.
+            'reminder_days' => 7,
+            'reminder_max'  => 2,
             // 1 = un único regalo por usuario en toda su vida (las renovaciones no generan otro).
             'one_per_user' => 0,
             // ID de la página que contiene el shortcode [ifmi_gift_form].
@@ -37,17 +41,34 @@ class IFMIG_Settings
         return isset($all[$key]) ? $all[$key] : null;
     }
 
-    /** @return array clave => etiqueta */
-    public static function gifts()
+    /** @return array clave => array('label' => string, 'stock' => int|null)  (null = ilimitado) */
+    public static function gift_defs()
     {
         $out = array();
         foreach (preg_split('/\r\n|\r|\n/', (string) self::get('gifts')) as $line) {
-            $parts = array_map('trim', explode('|', $line, 2));
-            if (count($parts) === 2 && $parts[0] !== '' && $parts[1] !== '') {
-                $out[sanitize_key($parts[0])] = $parts[1];
+            $parts = array_map('trim', explode('|', $line, 3));
+            if (count($parts) >= 2 && $parts[0] !== '' && $parts[1] !== '') {
+                $stock = (isset($parts[2]) && $parts[2] !== '' && ctype_digit($parts[2])) ? (int) $parts[2] : null;
+                $out[sanitize_key($parts[0])] = array('label' => $parts[1], 'stock' => $stock);
             }
         }
-        return apply_filters('ifmig_gifts', $out);
+        return apply_filters('ifmig_gift_defs', $out);
+    }
+
+    /** @return array clave => etiqueta */
+    public static function gifts()
+    {
+        return wp_list_pluck(self::gift_defs(), 'label');
+    }
+
+    /** Unidades restantes de un regalo (null = ilimitado). */
+    public static function remaining($key)
+    {
+        $defs = self::gift_defs();
+        if (!isset($defs[$key]) || $defs[$key]['stock'] === null) {
+            return null;
+        }
+        return max(0, $defs[$key]['stock'] - IFMIG_DB::count_gift($key));
     }
 
     /** @return int[] vacío = todas las membresías */

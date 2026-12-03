@@ -7,3 +7,10 @@
 - Slugs de dirección mapeados a los campos de UMP (`address`, `zip`, `city`, `Numero_de_telephone`).
 - Ajuste opcional "un único regalo por usuario" (desactivado por defecto: los pagos son anuales y las renovaciones también dan regalo).
 - País: se lee de `ihc_country` (código ISO de UMP) y se muestra como nombre vía `ihc_get_countries()`.
+
+## 0.2.0
+- Stock por regalo: formato `clave|Etiqueta|stock` en Ajustes (sin stock = ilimitado). Cuenta elecciones `chosen` + `shipped`.
+  El guardado usa `GET_LOCK` para que dos médicos no se lleven la última unidad. Opciones agotadas deshabilitadas
+  ("épuisé") y validación en servidor. Stock restante visible en Ajustes.
+- Recordatorio por email (WP-Cron diario): cada N días sin elegir, máximo M avisos (por defecto 7 y 2; 0 = desactivado).
+  Nuevas columnas `reminder_count` y `last_reminder_at` (DB v2, se migra sola).
