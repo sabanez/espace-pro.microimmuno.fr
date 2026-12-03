@@ -1,0 +1,193 @@
+<?php
+if (!defined('ABSPATH')) {
+    exit;
+}
+
+/**
+ * Tabla {prefix}ifmig_requests: una fila por adhesión/renovación con derecho a regalo.
+ *
+ * status: pending (esperando elección) -> chosen (elegido, pendiente de envío) -> shipped
+ * ref:    clave única de idempotencia. "o{order_id}" si hay pedido; si no, "u{uid}-l{lid}-{año}".
+ */
+class IFMIG_DB
+{
+    public static function table()
+    {
+        global $wpdb;
+        return $wpdb->prefix . 'ifmig_requests';
+    }
+
+    public static function install()
+    {
+        global $wpdb;
+        require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+        $table   = self::table();
+        $charset = $wpdb->get_charset_collate();
+        dbDelta("CREATE TABLE {$table} (
+            id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            ref varchar(64) NOT NULL,
+            user_id bigint(20) unsigned NOT NULL,
+            order_id bigint(20) unsigned NOT NULL DEFAULT 0,
+            level_id bigint(20) unsigned NOT NULL DEFAULT 0,
+            period_year smallint(5) unsigned NOT NULL,
+            status varchar(16) NOT NULL DEFAULT 'pending',
+            gift_key varchar(64) NOT NULL DEFAULT '',
+            first_name varchar(100) NOT NULL DEFAULT '',
+            last_name varchar(100) NOT NULL DEFAULT '',
+            addr1 varchar(255) NOT NULL DEFAULT '',
+            addr2 varchar(255) NOT NULL DEFAULT '',
+            zip varchar(20) NOT NULL DEFAULT '',
+            city varchar(100) NOT NULL DEFAULT '',
+            country varchar(100) NOT NULL DEFAULT '',
+            phone varchar(40) NOT NULL DEFAULT '',
+            created_at datetime NOT NULL,
+            chosen_at datetime DEFAULT NULL,
+            shipped_at datetime DEFAULT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY ref (ref),
+            KEY user_status (user_id,status),
+            KEY status_year (status,period_year)
+        ) {$charset};");
+        update_option('ifmig_db_version', IFMIG_DB_VERSION);
+    }
+
+    public static function maybe_upgrade()
+    {
+        if (get_option('ifmig_db_version') !== IFMIG_DB_VERSION) {
+            self::install();
+        }
+    }
+
+    /** @return int|false id de la nueva solicitud, o false si ya existía (idempotencia). */
+    public static function create_pending($uid, $lid, $order_id)
+    {
+        global $wpdb;
+        if (IFMIG_Settings::get('one_per_user') && self::user_has_request($uid)) {
+            return false;
+        }
+        $year = (int) current_time('Y');
+        $ref  = $order_id > 0 ? 'o' . (int) $order_id : sprintf('u%d-l%d-%d', $uid, $lid, $year);
+        $rows = $wpdb->query($wpdb->prepare(
+            'INSERT IGNORE INTO ' . self::table() . ' (ref, user_id, order_id, level_id, period_year, status, created_at)
+             VALUES (%s, %d, %d, %d, %d, %s, %s)',
+            $ref, $uid, $order_id, $lid, $year, 'pending', current_time('mysql')
+        ));
+        return $rows ? (int) $wpdb->insert_id : false;
+    }
+
+    public static function user_has_request($uid)
+    {
+        global $wpdb;
+        return (bool) $wpdb->get_var($wpdb->prepare('SELECT 1 FROM ' . self::table() . ' WHERE user_id = %d LIMIT 1', $uid));
+    }
+
+    public static function get($id)
+    {
+        global $wpdb;
+        return $wpdb->get_row($wpdb->prepare('SELECT * FROM ' . self::table() . ' WHERE id = %d', $id));
+    }
+
+    /** Solicitud pendiente más antigua del usuario (o la indicada, si es suya y está pendiente). */
+    public static function get_pending_for_user($uid, $request_id = 0)
+    {
+        global $wpdb;
+        if ($request_id) {
+            return $wpdb->get_row($wpdb->prepare(
+                'SELECT * FROM ' . self::table() . " WHERE id = %d AND user_id = %d AND status = 'pending'",
+                $request_id, $uid
+            ));
+        }
+        return $wpdb->get_row($wpdb->prepare(
+            'SELECT * FROM ' . self::table() . " WHERE user_id = %d AND status = 'pending' ORDER BY id ASC LIMIT 1",
+            $uid
+        ));
+    }
+
+    /** Una sola consulta por petición aunque se llame varias veces. */
+    public static function get_pending_for_user_cached($uid)
+    {
+        static $cache = array();
+        if (!array_key_exists($uid, $cache)) {
+            $cache[$uid] = self::get_pending_for_user($uid);
+        }
+        return $cache[$uid];
+    }
+
+    public static function has_pending($uid)
+    {
+        global $wpdb;
+        return (bool) $wpdb->get_var($wpdb->prepare(
+            'SELECT 1 FROM ' . self::table() . " WHERE user_id = %d AND status = 'pending' LIMIT 1",
+            $uid
+        ));
+    }
+
+    /** Guarda la elección solo si sigue pendiente (evita doble envío). */
+    public static function save_choice($id, $uid, array $data)
+    {
+        global $wpdb;
+        $data['status']    = 'chosen';
+        $data['chosen_at'] = current_time('mysql');
+        $updated = $wpdb->update(
+            self::table(),
+            $data,
+            array('id' => $id, 'user_id' => $uid, 'status' => 'pending')
+        );
+        return (bool) $updated;
+    }
+
+    public static function mark_shipped(array $ids)
+    {
+        global $wpdb;
+        $ids = array_filter(array_map('absint', $ids));
+        if (!$ids) {
+            return 0;
+        }
+        $in = implode(',', $ids);
+        return (int) $wpdb->query($wpdb->prepare(
+            'UPDATE ' . self::table() . " SET status = 'shipped', shipped_at = %s WHERE status = 'chosen' AND id IN ({$in})",
+            current_time('mysql')
+        ));
+    }
+
+    /** Filtros: status, gift, year. */
+    public static function query(array $f, $limit = 50, $offset = 0)
+    {
+        global $wpdb;
+        list($where, $args) = self::where($f);
+        $sql = 'SELECT * FROM ' . self::table() . " WHERE {$where} ORDER BY id DESC";
+        if ($limit > 0) {
+            $sql   .= ' LIMIT %d OFFSET %d';
+            $args[] = $limit;
+            $args[] = $offset;
+        }
+        return $wpdb->get_results($args ? $wpdb->prepare($sql, $args) : $sql);
+    }
+
+    public static function count(array $f)
+    {
+        global $wpdb;
+        list($where, $args) = self::where($f);
+        $sql = 'SELECT COUNT(*) FROM ' . self::table() . " WHERE {$where}";
+        return (int) $wpdb->get_var($args ? $wpdb->prepare($sql, $args) : $sql);
+    }
+
+    private static function where(array $f)
+    {
+        $where = array('1=1');
+        $args  = array();
+        if (!empty($f['status'])) {
+            $where[] = 'status = %s';
+            $args[]  = $f['status'];
+        }
+        if (!empty($f['gift'])) {
+            $where[] = 'gift_key = %s';
+            $args[]  = $f['gift'];
+        }
+        if (!empty($f['year'])) {
+            $where[] = 'period_year = %d';
+            $args[]  = (int) $f['year'];
+        }
+        return array(implode(' AND ', $where), $args);
+    }
+}
