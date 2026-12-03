@@ -25,8 +25,11 @@ class IFMIG_Settings
             // Recordatorio: días sin elegir antes de cada aviso (0 = desactivado) y máximo de avisos.
             'reminder_days' => 7,
             'reminder_max'  => 2,
-            // 1 = un único regalo por usuario en toda su vida (las renovaciones no generan otro).
-            'one_per_user' => 0,
+            // Límite de regalos: 'none' (uno por pago), 'year' (uno por usuario y año natural, aunque
+            // cambie de nivel o pague dos veces) o 'user' (uno por usuario en toda su vida).
+            'limit'        => 'year',
+            // Días tras el envío (o anulación) tras los cuales se borra la dirección. 0 = no borrar.
+            'retention_days' => 180,
             // ID de la página que contiene el shortcode [ifmi_gift_form].
             'form_page_id' => 0,
             // Destinatarios del aviso interno (separados por comas). Vacío = email del administrador.
@@ -36,7 +39,12 @@ class IFMIG_Settings
 
     public static function all()
     {
-        return wp_parse_args((array) get_option(self::OPTION, array()), self::defaults());
+        $stored = (array) get_option(self::OPTION, array());
+        // Migración del ajuste antiguo (checkbox "un regalo por usuario").
+        if (!isset($stored['limit']) && !empty($stored['one_per_user'])) {
+            $stored['limit'] = 'user';
+        }
+        return wp_parse_args($stored, self::defaults());
     }
 
     public static function get($key)

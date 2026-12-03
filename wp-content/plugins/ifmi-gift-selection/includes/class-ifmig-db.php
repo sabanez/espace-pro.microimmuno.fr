@@ -45,6 +45,7 @@ class IFMIG_DB
             shipped_at datetime DEFAULT NULL,
             reminder_count tinyint(3) unsigned NOT NULL DEFAULT 0,
             last_reminder_at datetime DEFAULT NULL,
+            cancelled_at datetime DEFAULT NULL,
             PRIMARY KEY  (id),
             UNIQUE KEY ref (ref),
             KEY user_status (user_id,status),
@@ -64,10 +65,12 @@ class IFMIG_DB
     public static function create_pending($uid, $lid, $order_id)
     {
         global $wpdb;
-        if (IFMIG_Settings::get('one_per_user') && self::user_has_request($uid)) {
+        $year  = (int) current_time('Y');
+        $limit = IFMIG_Settings::get('limit');
+        if (($limit === 'user' && self::user_has_request($uid))
+            || ($limit === 'year' && self::user_has_request($uid, $year))) {
             return false;
         }
-        $year = (int) current_time('Y');
         $ref  = $order_id > 0 ? 'o' . (int) $order_id : sprintf('u%d-l%d-%d', $uid, $lid, $year);
         $rows = $wpdb->query($wpdb->prepare(
             'INSERT IGNORE INTO ' . self::table() . ' (ref, user_id, order_id, level_id, period_year, status, created_at)
@@ -77,10 +80,17 @@ class IFMIG_DB
         return $rows ? (int) $wpdb->insert_id : false;
     }
 
-    public static function user_has_request($uid)
+    /** ¿Tiene el usuario una solicitud vigente (las anuladas no cuentan)? Con $year, solo de ese año. */
+    public static function user_has_request($uid, $year = 0)
     {
         global $wpdb;
-        return (bool) $wpdb->get_var($wpdb->prepare('SELECT 1 FROM ' . self::table() . ' WHERE user_id = %d LIMIT 1', $uid));
+        $sql  = 'SELECT 1 FROM ' . self::table() . " WHERE user_id = %d AND status <> 'cancelled'";
+        $args = array($uid);
+        if ($year) {
+            $sql   .= ' AND period_year = %d';
+            $args[] = $year;
+        }
+        return (bool) $wpdb->get_var($wpdb->prepare($sql . ' LIMIT 1', $args));
     }
 
     public static function get($id)
@@ -241,5 +251,80 @@ class IFMIG_DB
             $args[]  = (int) $f['year'];
         }
         return array(implode(' AND ', $where), $args);
+    }
+
+    /** Cambia el estado de una solicitud si su estado actual está en $from. */
+    public static function set_status($id, array $from, $to, array $extra = array())
+    {
+        global $wpdb;
+        $row = self::get($id);
+        if (!$row || !in_array($row->status, $from, true)) {
+            return false;
+        }
+        return (bool) $wpdb->update(self::table(), array('status' => $to) + $extra, array('id' => $id, 'status' => $row->status));
+    }
+
+    /** Última solicitud vigente de un usuario para un nivel. */
+    public static function latest_for_user_level($uid, $lid)
+    {
+        global $wpdb;
+        return $wpdb->get_row($wpdb->prepare(
+            'SELECT * FROM ' . self::table() . " WHERE user_id = %d AND level_id = %d AND status <> 'cancelled' ORDER BY id DESC LIMIT 1",
+            $uid, $lid
+        ));
+    }
+
+    public static function for_user($uid)
+    {
+        global $wpdb;
+        return $wpdb->get_results($wpdb->prepare('SELECT * FROM ' . self::table() . ' WHERE user_id = %d ORDER BY id ASC', $uid));
+    }
+
+    /** Edición manual desde el admin. Una solicitud pendiente pasa a "elegida". */
+    public static function admin_save($id, array $data)
+    {
+        global $wpdb;
+        $row = self::get($id);
+        if (!$row || $row->status === 'cancelled') {
+            return false;
+        }
+        if ($row->status === 'pending' && $data['gift_key'] !== '') {
+            $data['status']    = 'chosen';
+            $data['chosen_at'] = current_time('mysql');
+        }
+        $wpdb->update(self::table(), $data, array('id' => $id));
+        return true;
+    }
+
+    private static function personal_wipe_sql()
+    {
+        return "first_name = '', last_name = '', addr1 = '', addr2 = '', zip = '', city = '', country = '', phone = ''";
+    }
+
+    /** RGPD: borra los datos personales de un usuario y anula lo que no se había enviado. */
+    public static function anonymize_user($uid)
+    {
+        global $wpdb;
+        // El orden importa: MySQL evalúa las asignaciones de izquierda a derecha.
+        return (int) $wpdb->query($wpdb->prepare(
+            'UPDATE ' . self::table() . " SET
+                cancelled_at = CASE WHEN status IN ('pending','chosen') THEN %s ELSE cancelled_at END,
+                status = CASE WHEN status IN ('pending','chosen') THEN 'cancelled' ELSE status END,
+                " . self::personal_wipe_sql() . ' WHERE user_id = %d',
+            current_time('mysql'), $uid
+        ));
+    }
+
+    /** RGPD: retención. Borra la dirección de solicitudes enviadas/anuladas hace más de $days días. */
+    public static function purge_old($days)
+    {
+        global $wpdb;
+        $cutoff = gmdate('Y-m-d H:i:s', current_time('timestamp') - $days * DAY_IN_SECONDS);
+        return (int) $wpdb->query($wpdb->prepare(
+            'UPDATE ' . self::table() . ' SET ' . self::personal_wipe_sql() . "
+             WHERE ((status = 'shipped' AND shipped_at < %s) OR (status = 'cancelled' AND cancelled_at < %s))
+               AND (addr1 <> '' OR last_name <> '' OR phone <> '')",
+            $cutoff, $cutoff
+        ));
     }
 }

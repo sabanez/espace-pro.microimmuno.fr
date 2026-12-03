@@ -12,6 +12,8 @@ class IFMIG_Trigger
     {
         // Se dispara en altas Y renovaciones: UMP genera un pedido por cada pago.
         add_action('ihc_payment_completed', array(__CLASS__, 'on_payment_completed'), 20, 4);
+        // Reembolso en UMP: se anula la solicitud si aún no se ha enviado (libera el stock).
+        add_action('ihc_action_payments_after_refund', array(__CLASS__, 'on_refund'), 20, 2);
         add_action('wp_body_open', array(__CLASS__, 'render_banner'));
         add_action('wp_enqueue_scripts', array(__CLASS__, 'enqueue'));
     }
@@ -27,6 +29,22 @@ class IFMIG_Trigger
         if ($id) { // solo si es nueva: evita emails duplicados si el hook se repite
             self::email_user($uid, $id);
         }
+    }
+
+    public static function on_refund($uid, $lid)
+    {
+        $row = IFMIG_DB::latest_for_user_level((int) $uid, (int) $lid);
+        if (!$row) {
+            return;
+        }
+        if (in_array($row->status, array('pending', 'chosen'), true)) {
+            IFMIG_DB::set_status((int) $row->id, array('pending', 'chosen'), 'cancelled', array('cancelled_at' => current_time('mysql')));
+            return;
+        }
+        // Ya enviado: no se puede anular; se avisa al equipo para que decida.
+        $to = IFMIG_Settings::get('notify_to') ?: get_option('admin_email');
+        wp_mail(array_map('trim', explode(',', $to)), 'Remboursement après envoi du cadeau IFMi',
+            "Un paiement a été remboursé alors que le cadeau a déjà été envoyé.\nUtilisateur #" . (int) $uid . ", niveau " . (int) $lid . ", demande #" . (int) $row->id . '.');
     }
 
     private static function is_eligible($uid, $lid)
@@ -49,12 +67,16 @@ class IFMIG_Trigger
             : "Merci pour votre adhésion. Vous pouvez dès maintenant choisir votre cadeau et nous indiquer l'adresse de livraison :";
         $body    = "Bonjour,\n\n" . $intro . "\n\n"
             . esc_url_raw($url) . "\n\nCordialement,\nL'équipe IFMi";
-        return wp_mail($user->user_email, $subject, $body);
+        $sent = wp_mail($user->user_email, $subject, $body);
+        if (!$sent) {
+            error_log('[ifmi-gift-selection] wp_mail a échoué pour la demande #' . (int) $request_id);
+        }
+        return $sent;
     }
 
     public static function enqueue()
     {
-        if (is_user_logged_in() && IFMIG_DB::has_pending(get_current_user_id())) {
+        if (is_user_logged_in() && IFMIG_DB::get_pending_for_user_cached(get_current_user_id())) {
             wp_enqueue_style('ifmig', IFMIG_URL . 'assets/style.css', array(), IFMIG_VERSION);
         }
     }

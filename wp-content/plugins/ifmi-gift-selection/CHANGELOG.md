@@ -21,3 +21,16 @@
 - Migración automática desde el formato de texto anterior (`clave|Etiqueta|stock`).
 - Un regalo eliminado que ya tiene elecciones se conserva como inactivo (histórico, listado y CSV siguen mostrando su nombre).
 - El formulario muestra tarjetas con imagen y descripción.
+
+## 0.4.0
+- Reembolsos: `ihc_action_payments_after_refund` anula la solicitud si no se ha enviado (libera stock). Si ya estaba
+  enviada, avisa por email al equipo.
+- Avisos de configuración en el admin (sin página del formulario, sin shortcode, sin regalos activos). El recordatorio
+  ya no consume avisos si no hay página del formulario; fallos de `wp_mail` se registran en `error_log`.
+- RGPD: exportador y borrado de datos personales de WordPress, borrado al eliminar un usuario, retención automática
+  de direcciones (por defecto 180 días tras envío/anulación; 0 = no borrar) y texto sugerido para la política de privacidad.
+- Límite de regalos: nuevo ajuste "uno por usuario y año (por defecto) / uno por usuario / sin límite". Sustituye al
+  checkbox anterior (se migra). Las solicitudes anuladas no cuentan.
+- Admin: editar solicitud (regalo y dirección), anular, deshacer envío y reabrir. Estado nuevo `cancelled`
+  (DB v3: columna `cancelled_at`). Precarga de usuarios en el listado.
+- Formulario: si `?req=` apunta a una solicitud no pendiente, usa la más antigua pendiente.

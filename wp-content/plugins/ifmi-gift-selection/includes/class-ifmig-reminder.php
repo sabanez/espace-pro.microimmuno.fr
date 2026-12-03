@@ -38,6 +38,9 @@ class IFMIG_Reminder
         if ($days < 1 || $max < 1) {
             return; // desactivado
         }
+        if (!IFMIG_Settings::form_url()) {
+            return; // sin página del formulario no hay enlace que enviar: no se gastan avisos
+        }
         foreach (IFMIG_DB::due_for_reminder($days, $max) as $row) {
             // Se cuenta el intento aunque falle el envío: evita reintentos infinitos cada día.
             IFMIG_DB::mark_reminded($row->id);

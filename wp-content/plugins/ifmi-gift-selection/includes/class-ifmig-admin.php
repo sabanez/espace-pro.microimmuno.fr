@@ -18,6 +18,9 @@ class IFMIG_Admin
         add_action('admin_enqueue_scripts', array(__CLASS__, 'assets'));
         add_action('admin_post_ifmig_export', array(__CLASS__, 'export_csv'));
         add_action('admin_post_ifmig_ship', array(__CLASS__, 'ship'));
+        add_action('admin_post_ifmig_row', array(__CLASS__, 'row_action'));
+        add_action('admin_post_ifmig_save', array(__CLASS__, 'save_edit'));
+        add_action('admin_notices', array(__CLASS__, 'config_notices'));
     }
 
     public static function assets()
@@ -48,12 +51,21 @@ class IFMIG_Admin
 
     private static function status_labels()
     {
-        return array('pending' => 'Pendiente de elección', 'chosen' => 'Elegido (por enviar)', 'shipped' => 'Enviado');
+        return array(
+            'pending'   => 'Pendiente de elección',
+            'chosen'    => 'Elegido (por enviar)',
+            'shipped'   => 'Enviado',
+            'cancelled' => 'Anulado',
+        );
     }
 
     public static function page_list()
     {
         if (!current_user_can(self::CAP)) {
+            return;
+        }
+        if (isset($_GET['edit'])) {
+            self::page_edit(absint($_GET['edit']));
             return;
         }
         $f      = self::filters();
@@ -63,8 +75,14 @@ class IFMIG_Admin
         $rows   = IFMIG_DB::query($f, $per, ($paged - 1) * $per);
         $gifts  = IFMIG_Settings::gift_labels_all();
         $labels = self::status_labels();
+        cache_users(wp_list_pluck($rows, 'user_id')); // evita una consulta por fila
 
         echo '<div class="wrap"><h1>Cadeaux IFMi</h1>';
+        $msgs = array('cancel' => 'Solicitud anulada (el stock queda liberado).', 'unship' => 'Envío deshecho: vuelve a "Elegido".',
+            'reopen' => 'Solicitud reabierta: el médico puede volver a elegir.', 'saved' => 'Cambios guardados.', 'fail' => 'No se pudo aplicar la acción (estado no válido).');
+        if (isset($_GET['done'], $msgs[$_GET['done']])) {
+            printf('<div class="notice notice-%s"><p>%s</p></div>', $_GET['done'] === 'fail' ? 'error' : 'success', esc_html($msgs[$_GET['done']]));
+        }
         if (isset($_GET['shipped'])) {
             printf('<div class="notice notice-success"><p>%d solicitud(es) marcadas como enviadas.</p></div>', absint($_GET['shipped']));
         }
@@ -86,20 +104,21 @@ class IFMIG_Admin
 
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
         echo '<input type="hidden" name="action" value="ifmig_ship">' . wp_nonce_field('ifmig_ship', '_wpnonce', true, false);
-        echo '<table class="widefat striped"><thead><tr><th></th><th>ID</th><th>Fecha</th><th>Médico</th><th>Año</th><th>Regalo</th><th>Dirección</th><th>Estado</th></tr></thead><tbody>';
+        echo '<table class="widefat striped"><thead><tr><th></th><th>ID</th><th>Fecha</th><th>Médico</th><th>Año</th><th>Regalo</th><th>Dirección</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>';
         if (!$rows) {
-            echo '<tr><td colspan="8">Sin resultados.</td></tr>';
+            echo '<tr><td colspan="9">Sin resultados.</td></tr>';
         }
         foreach ($rows as $r) {
             $user = get_userdata($r->user_id);
             $addr = $r->addr1 ? esc_html(trim("{$r->first_name} {$r->last_name}, {$r->addr1} {$r->addr2}, {$r->zip} {$r->city}, {$r->country}")) : '—';
             printf(
-                '<tr><td>%s</td><td>%d</td><td>%s</td><td>%s</td><td>%d</td><td>%s</td><td>%s</td><td>%s</td></tr>',
+                '<tr><td>%s</td><td>%d</td><td>%s</td><td>%s</td><td>%d</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>',
                 $r->status === 'chosen' ? '<input type="checkbox" name="ids[]" value="' . (int) $r->id . '">' : '',
                 (int) $r->id, esc_html($r->created_at),
                 $user ? esc_html($user->user_email) : '#' . (int) $r->user_id,
                 (int) $r->period_year, esc_html($gifts[$r->gift_key] ?? $r->gift_key ?: '—'), $addr,
-                esc_html($labels[$r->status] ?? $r->status)
+                esc_html($labels[$r->status] ?? $r->status),
+                self::row_links($r)
             );
         }
         echo '</tbody></table><p>';
@@ -113,6 +132,119 @@ class IFMIG_Admin
             ))) . '</div></div>';
         }
         echo '</div>';
+    }
+
+    private static function row_links($r)
+    {
+        $op = function ($op, $label, $confirm = '') use ($r) {
+            $url = wp_nonce_url(add_query_arg(array('action' => 'ifmig_row', 'op' => $op, 'id' => $r->id), admin_url('admin-post.php')), 'ifmig_row_' . $r->id);
+            return sprintf('<a href="%s"%s>%s</a>', esc_url($url),
+                $confirm ? ' onclick="return confirm(\'' . esc_js($confirm) . '\')"' : '', esc_html($label));
+        };
+        $links = array();
+        if ($r->status !== 'cancelled') {
+            $links[] = '<a href="' . esc_url(add_query_arg(array('page' => self::SLUG, 'edit' => $r->id), admin_url('admin.php'))) . '">Editar</a>';
+        }
+        if (in_array($r->status, array('pending', 'chosen'), true)) {
+            $links[] = $op('cancel', 'Anular', '¿Anular esta solicitud? Se libera el stock.');
+        } elseif ($r->status === 'shipped') {
+            $links[] = $op('unship', 'Deshacer envío');
+        } else {
+            $links[] = $op('reopen', 'Reabrir');
+        }
+        return implode(' · ', $links);
+    }
+
+    /** Anular / deshacer envío / reabrir. El stock se recalcula solo (cuenta chosen + shipped). */
+    public static function row_action()
+    {
+        if (!current_user_can(self::CAP)) {
+            wp_die('Accès refusé.', '', array('response' => 403));
+        }
+        $id = isset($_GET['id']) ? absint($_GET['id']) : 0;
+        check_admin_referer('ifmig_row_' . $id);
+        $op = isset($_GET['op']) ? sanitize_key($_GET['op']) : '';
+        $ok = false;
+        if ($op === 'cancel') {
+            $ok = IFMIG_DB::set_status($id, array('pending', 'chosen'), 'cancelled', array('cancelled_at' => current_time('mysql')));
+        } elseif ($op === 'unship') {
+            $ok = IFMIG_DB::set_status($id, array('shipped'), 'chosen', array('shipped_at' => null));
+        } elseif ($op === 'reopen') {
+            $ok = IFMIG_DB::set_status($id, array('cancelled'), 'pending', array('cancelled_at' => null, 'gift_key' => '', 'chosen_at' => null));
+        }
+        wp_safe_redirect(add_query_arg(array('page' => self::SLUG, 'done' => $ok ? $op : 'fail'), admin_url('admin.php')));
+        exit;
+    }
+
+    private static function page_edit($id)
+    {
+        $r = IFMIG_DB::get($id);
+        if (!$r || $r->status === 'cancelled') {
+            echo '<div class="wrap"><p>Solicitud no editable.</p></div>';
+            return;
+        }
+        $user = get_userdata($r->user_id);
+        echo '<div class="wrap"><h1>Editar solicitud #' . (int) $r->id . '</h1>';
+        echo '<p>Médico: <strong>' . ($user ? esc_html($user->user_email) : '#' . (int) $r->user_id) . '</strong> · Año ' . (int) $r->period_year . '</p>';
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+        echo '<input type="hidden" name="action" value="ifmig_save"><input type="hidden" name="id" value="' . (int) $r->id . '">';
+        wp_nonce_field('ifmig_save_' . $r->id);
+        echo '<table class="form-table"><tr><th>Regalo</th><td><select name="gift_key"><option value="">—</option>';
+        foreach (IFMIG_Settings::gift_defs() as $key => $d) {
+            printf('<option value="%s" %s>%s</option>', esc_attr($key), selected($r->gift_key, $key, false),
+                esc_html($d['label'] . ($d['active'] ? '' : ' (inactivo)')));
+        }
+        echo '</select><p class="description">Desde el admin no se comprueba el stock.</p></td></tr>';
+        foreach (IFMIG_Form::fields() as $key => $def) {
+            printf('<tr><th>%s</th><td><input type="text" name="%s" value="%s" class="regular-text" maxlength="255"></td></tr>',
+                esc_html($def[0]), esc_attr($key), esc_attr($r->$key));
+        }
+        echo '</table>';
+        submit_button('Guardar');
+        echo '</form></div>';
+    }
+
+    public static function save_edit()
+    {
+        if (!current_user_can(self::CAP)) {
+            wp_die('Accès refusé.', '', array('response' => 403));
+        }
+        $id = isset($_POST['id']) ? absint($_POST['id']) : 0;
+        check_admin_referer('ifmig_save_' . $id);
+        $gift = isset($_POST['gift_key']) ? sanitize_key(wp_unslash($_POST['gift_key'])) : '';
+        if ($gift !== '' && !isset(IFMIG_Settings::gift_labels_all()[$gift])) {
+            $gift = '';
+        }
+        $data = array('gift_key' => $gift);
+        foreach (array_keys(IFMIG_Form::fields()) as $key) {
+            $data[$key] = isset($_POST[$key]) ? mb_substr(sanitize_text_field(wp_unslash($_POST[$key])), 0, 255) : '';
+        }
+        $ok = IFMIG_DB::admin_save($id, $data);
+        wp_safe_redirect(add_query_arg(array('page' => self::SLUG, 'done' => $ok ? 'saved' : 'fail'), admin_url('admin.php')));
+        exit;
+    }
+
+    /** Avisos de configuración incompleta (solo en las pantallas del plugin y en Plugins). */
+    public static function config_notices()
+    {
+        $screen = get_current_screen();
+        if (!current_user_can(self::CAP) || !$screen || !(strpos($screen->id, 'ifmig') !== false || $screen->id === 'plugins')) {
+            return;
+        }
+        $problems = array();
+        $page_id  = (int) IFMIG_Settings::get('form_page_id');
+        $page     = $page_id ? get_post($page_id) : null;
+        if (!$page || $page->post_status !== 'publish') {
+            $problems[] = 'No hay una página publicada para el formulario: los emails no se envían y el banner no aparece. Selecciónala en Ajustes.';
+        } elseif (!has_shortcode($page->post_content, 'ifmi_gift_form')) {
+            $problems[] = 'La página del formulario no contiene el shortcode [ifmi_gift_form].';
+        }
+        if (!IFMIG_Settings::gifts()) {
+            $problems[] = 'No hay ningún regalo activo.';
+        }
+        foreach ($problems as $msg) {
+            echo '<div class="notice notice-warning"><p><strong>Cadeaux IFMi:</strong> ' . esc_html($msg) . '</p></div>';
+        }
     }
 
     public static function ship()
@@ -219,7 +351,8 @@ class IFMIG_Admin
             'gifts'        => self::sanitize_gifts($in['gifts'] ?? array()),
             'reminder_days' => absint($in['reminder_days'] ?? 0),
             'reminder_max'  => min(10, absint($in['reminder_max'] ?? 0)),
-            'one_per_user' => empty($in['one_per_user']) ? 0 : 1,
+            'limit'        => in_array($in['limit'] ?? '', array('none', 'year', 'user'), true) ? $in['limit'] : 'year',
+            'retention_days' => absint($in['retention_days'] ?? 0),
             'levels'       => preg_replace('/[^0-9,]/', '', (string) ($in['levels'] ?? '')),
             'form_page_id' => absint($in['form_page_id'] ?? 0),
             'notify_to'    => sanitize_text_field($in['notify_to'] ?? ''),
@@ -300,7 +433,13 @@ class IFMIG_Admin
         echo '<tr><th>Regalos</th><td>' . self::gifts_repeater($n) . self::stock_summary() . '</td></tr>';
         printf('<tr><th>IDs de membresía</th><td><input name="%s[levels]" value="%s" class="regular-text"><p class="description">Separados por comas. Vacío = todas.</p></td></tr>', esc_attr($n), esc_attr($s['levels']));
         printf('<tr><th>Recordatorio</th><td>Cada <input type="number" min="0" name="%1$s[reminder_days]" value="%2$d" style="width:70px"> días (0 = desactivado), máximo <input type="number" min="0" max="10" name="%1$s[reminder_max]" value="%3$d" style="width:70px"> avisos por solicitud.</td></tr>', esc_attr($n), (int) $s['reminder_days'], (int) $s['reminder_max']);
-        printf('<tr><th>Límite</th><td><label><input type="checkbox" name="%s[one_per_user]" value="1" %s> Un único regalo por usuario (las renovaciones no generan otro)</label></td></tr>', esc_attr($n), checked(!empty($s['one_per_user']), true, false));
+        $opts = array('year' => 'Un regalo por usuario y año (aunque cambie de nivel o pague dos veces)', 'user' => 'Un único regalo por usuario en toda su vida', 'none' => 'Sin límite (un regalo por cada pago)');
+        echo '<tr><th>Límite</th><td><select name="' . esc_attr($n) . '[limit]">';
+        foreach ($opts as $k => $l) {
+            printf('<option value="%s" %s>%s</option>', esc_attr($k), selected($s['limit'], $k, false), esc_html($l));
+        }
+        echo '</select><p class="description">Las solicitudes anuladas (p. ej. por reembolso) no cuentan para el límite. Año = año natural.</p></td></tr>';
+        printf('<tr><th>Retención de direcciones</th><td><input type="number" min="0" name="%s[retention_days]" value="%d" style="width:80px"> días tras el envío o la anulación (0 = no borrar). Se borran nombre, dirección y teléfono; se conserva el regalo y el estado.</td></tr>', esc_attr($n), (int) $s['retention_days']);
         echo '<tr><th>Página del formulario</th><td>' . wp_dropdown_pages(array(
             'name' => $n . '[form_page_id]', 'selected' => (int) $s['form_page_id'], 'show_option_none' => '— seleccionar —', 'echo' => 0,
         )) . '<p class="description">Página que contiene el shortcode <code>[ifmi_gift_form]</code>.</p></td></tr>';

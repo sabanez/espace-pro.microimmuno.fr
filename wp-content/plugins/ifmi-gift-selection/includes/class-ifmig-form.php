@@ -18,7 +18,7 @@ class IFMIG_Form
     }
 
     /** Campos del formulario: clave => [etiqueta, obligatorio, tipo] */
-    private static function fields()
+    public static function fields()
     {
         return array(
             'first_name' => array('Prénom', true, 'text'),
@@ -66,6 +66,9 @@ class IFMIG_Form
         }
 
         $request = IFMIG_DB::get_pending_for_user($uid, $req_id);
+        if (!$request && $req_id) {
+            $request = IFMIG_DB::get_pending_for_user($uid); // el enlace era de otra solicitud: se usa la más antigua pendiente
+        }
         if (!$request) {
             return '<div class="ifmig-notice">Vous n\'avez aucun cadeau en attente de choix.</div>';
         }
