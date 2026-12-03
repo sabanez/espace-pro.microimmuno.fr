@@ -40,6 +40,14 @@ class IFMIG_Form
             $v = $meta_key ? get_user_meta($uid, $meta_key, true) : '';
             $values[$field] = is_scalar($v) ? (string) $v : '';
         }
+        // UMP guarda el país como código ISO: se muestra el nombre (editable por el usuario).
+        if (!empty($values['country']) && function_exists('ihc_get_countries')) {
+            $countries = ihc_get_countries();
+            $code      = strtoupper($values['country']);
+            if (isset($countries[$code])) {
+                $values['country'] = $countries[$code];
+            }
+        }
         return $values;
     }
 

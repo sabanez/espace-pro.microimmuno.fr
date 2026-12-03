@@ -71,7 +71,7 @@ class IFMIG_Settings
             'addr2'      => '', // sin campo equivalente en UMP: queda vacío y editable
             'zip'        => 'zip',
             'city'       => 'city',
-            'country'    => 'country', // POR CONFIRMAR: no consta un campo de país en la ficha
+            'country'    => 'ihc_country', // UMP guarda el código ISO (p. ej. FR); el formulario lo convierte a nombre
             'phone'      => 'Numero_de_telephone',
         ));
     }
