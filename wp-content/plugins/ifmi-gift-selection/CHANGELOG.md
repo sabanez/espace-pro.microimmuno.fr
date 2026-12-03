@@ -14,3 +14,10 @@
   ("épuisé") y validación en servidor. Stock restante visible en Ajustes.
 - Recordatorio por email (WP-Cron diario): cada N días sin elegir, máximo M avisos (por defecto 7 y 2; 0 = desactivado).
   Nuevas columnas `reminder_count` y `last_reminder_at` (DB v2, se migra sola).
+
+## 0.3.0
+- Los regalos se gestionan en Ajustes con una lista editable (nombre, descripción, imagen de la biblioteca de medios,
+  stock, activo/inactivo, reordenar y eliminar). La clave se genera sola y no cambia.
+- Migración automática desde el formato de texto anterior (`clave|Etiqueta|stock`).
+- Un regalo eliminado que ya tiene elecciones se conserva como inactivo (histórico, listado y CSV siguen mostrando su nombre).
+- El formulario muestra tarjetas con imagen y descripción.
