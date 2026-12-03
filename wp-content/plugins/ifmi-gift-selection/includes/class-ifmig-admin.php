@@ -15,8 +15,19 @@ class IFMIG_Admin
     {
         add_action('admin_menu', array(__CLASS__, 'menu'));
         add_action('admin_init', array(__CLASS__, 'register_settings'));
+        add_action('admin_enqueue_scripts', array(__CLASS__, 'assets'));
         add_action('admin_post_ifmig_export', array(__CLASS__, 'export_csv'));
         add_action('admin_post_ifmig_ship', array(__CLASS__, 'ship'));
+    }
+
+    public static function assets()
+    {
+        if (!isset($_GET['page']) || $_GET['page'] !== 'ifmig-settings') {
+            return;
+        }
+        wp_enqueue_media();
+        wp_enqueue_style('ifmig-admin', IFMIG_URL . 'assets/admin.css', array(), IFMIG_VERSION);
+        wp_enqueue_script('ifmig-admin', IFMIG_URL . 'assets/admin.js', array('jquery'), IFMIG_VERSION, true);
     }
 
     public static function menu()
@@ -50,7 +61,7 @@ class IFMIG_Admin
         $per    = 50;
         $total  = IFMIG_DB::count($f);
         $rows   = IFMIG_DB::query($f, $per, ($paged - 1) * $per);
-        $gifts  = IFMIG_Settings::gifts();
+        $gifts  = IFMIG_Settings::gift_labels_all();
         $labels = self::status_labels();
 
         echo '<div class="wrap"><h1>Cadeaux IFMi</h1>';
@@ -123,7 +134,7 @@ class IFMIG_Admin
         }
         check_admin_referer('ifmig_export');
         $rows  = IFMIG_DB::query(self::filters(), 0);
-        $gifts = IFMIG_Settings::gifts();
+        $gifts = IFMIG_Settings::gift_labels_all();
 
         nocache_headers();
         header('Content-Type: text/csv; charset=utf-8');
@@ -156,10 +167,56 @@ class IFMIG_Admin
         register_setting('ifmig', IFMIG_Settings::OPTION, array('sanitize_callback' => array(__CLASS__, 'sanitize')));
     }
 
+    /**
+     * Normaliza las filas del repetidor. La clave de un regalo existente nunca cambia;
+     * las nuevas se generan a partir del nombre. Un regalo borrado que ya tiene elecciones
+     * se conserva como inactivo para no perder el histórico.
+     */
+    private static function sanitize_gifts($rows)
+    {
+        $out  = array();
+        $used = array();
+        foreach ((array) $rows as $r) {
+            $label = sanitize_text_field($r['label'] ?? '');
+            if ($label === '') {
+                continue;
+            }
+            $key = sanitize_key($r['key'] ?? '');
+            if ($key === '') {
+                $base = sanitize_title($label) ?: 'regalo';
+                $key  = $base;
+                for ($i = 2; isset($used[$key]); $i++) {
+                    $key = $base . '-' . $i;
+                }
+            }
+            if (isset($used[$key])) {
+                continue;
+            }
+            $used[$key] = true;
+            $stock = trim((string) ($r['stock'] ?? ''));
+            $out[] = array(
+                'key'    => $key,
+                'label'  => $label,
+                'desc'   => sanitize_textarea_field($r['desc'] ?? ''),
+                'image'  => absint($r['image'] ?? 0),
+                'stock'  => ctype_digit($stock) ? $stock : '',
+                'active' => empty($r['active']) ? 0 : 1,
+            );
+        }
+        // Conservar como inactivos los regalos borrados con histórico.
+        foreach (IFMIG_Settings::gift_defs() as $key => $d) {
+            if (!isset($used[$key]) && IFMIG_DB::count_gift($key) > 0) {
+                $out[] = array('key' => $key, 'label' => $d['label'], 'desc' => $d['desc'], 'image' => $d['image'],
+                    'stock' => $d['stock'] === null ? '' : (string) $d['stock'], 'active' => 0);
+            }
+        }
+        return $out;
+    }
+
     public static function sanitize($in)
     {
         return array(
-            'gifts'        => sanitize_textarea_field($in['gifts'] ?? ''),
+            'gifts'        => self::sanitize_gifts($in['gifts'] ?? array()),
             'reminder_days' => absint($in['reminder_days'] ?? 0),
             'reminder_max'  => min(10, absint($in['reminder_max'] ?? 0)),
             'one_per_user' => empty($in['one_per_user']) ? 0 : 1,
@@ -167,6 +224,55 @@ class IFMIG_Admin
             'form_page_id' => absint($in['form_page_id'] ?? 0),
             'notify_to'    => sanitize_text_field($in['notify_to'] ?? ''),
         );
+    }
+
+    private static function gift_row($name, $i, array $g)
+    {
+        $img = !empty($g['image']) ? wp_get_attachment_image_url((int) $g['image'], 'thumbnail') : '';
+        $p   = $name . '[gifts][' . $i . ']';
+        ob_start(); ?>
+        <div class="ifmig-gift-row">
+            <input type="hidden" name="<?php echo esc_attr($p); ?>[key]" value="<?php echo esc_attr($g['key']); ?>">
+            <div class="ifmig-gr-img">
+                <img src="<?php echo esc_url($img); ?>" alt="" <?php echo $img ? '' : 'hidden'; ?>>
+                <input type="hidden" class="ifmig-img-id" name="<?php echo esc_attr($p); ?>[image]" value="<?php echo (int) $g['image']; ?>">
+                <button type="button" class="button ifmig-pick">Imagen</button>
+                <button type="button" class="button-link ifmig-unpick" <?php echo $img ? '' : 'hidden'; ?>>Quitar</button>
+            </div>
+            <div class="ifmig-gr-main">
+                <input type="text" name="<?php echo esc_attr($p); ?>[label]" value="<?php echo esc_attr($g['label']); ?>" placeholder="Nombre" class="regular-text">
+                <textarea name="<?php echo esc_attr($p); ?>[desc]" rows="2" placeholder="Descripción corta (opcional)"><?php echo esc_textarea($g['desc']); ?></textarea>
+            </div>
+            <div class="ifmig-gr-side">
+                <label>Stock <input type="number" min="0" name="<?php echo esc_attr($p); ?>[stock]" value="<?php echo esc_attr($g['stock']); ?>" placeholder="∞" style="width:80px"></label>
+                <label><input type="checkbox" name="<?php echo esc_attr($p); ?>[active]" value="1" <?php checked(!empty($g['active'])); ?>> Activo</label>
+                <span class="ifmig-gr-actions">
+                    <button type="button" class="button-link ifmig-up" title="Subir">▲</button>
+                    <button type="button" class="button-link ifmig-down" title="Bajar">▼</button>
+                    <button type="button" class="button-link ifmig-del">Eliminar</button>
+                </span>
+            </div>
+        </div>
+        <?php
+        return ob_get_clean();
+    }
+
+    private static function gifts_repeater($name)
+    {
+        $rows = array();
+        foreach (IFMIG_Settings::gift_defs() as $key => $d) {
+            $rows[] = array('key' => $key, 'label' => $d['label'], 'desc' => $d['desc'], 'image' => $d['image'],
+                'stock' => $d['stock'] === null ? '' : $d['stock'], 'active' => $d['active']);
+        }
+        $blank = array('key' => '', 'label' => '', 'desc' => '', 'image' => 0, 'stock' => '', 'active' => 1);
+        $html  = '<div id="ifmig-gifts" data-next="' . count($rows) . '">';
+        foreach ($rows as $i => $g) {
+            $html .= self::gift_row($name, $i, $g);
+        }
+        $html .= '</div><p><button type="button" class="button" id="ifmig-add">+ Añadir regalo</button></p>';
+        $html .= '<script type="text/template" id="ifmig-tpl">' . self::gift_row($name, '__i__', $blank) . '</script>';
+        $html .= '<p class="description">Stock vacío = ilimitado. Un regalo inactivo no se ofrece pero conserva su histórico. Si eliminas uno que ya ha sido elegido, queda como inactivo.</p>';
+        return $html;
     }
 
     /** Resumen de stock restante bajo el textarea de regalos. */
@@ -191,7 +297,7 @@ class IFMIG_Admin
         echo '<div class="wrap"><h1>Ajustes · Cadeaux IFMi</h1><form method="post" action="options.php">';
         settings_fields('ifmig');
         echo '<table class="form-table">';
-        printf('<tr><th>Regalos</th><td><textarea name="%s[gifts]" rows="5" cols="50">%s</textarea><p class="description">Uno por línea: <code>clave|Etiqueta</code> o <code>clave|Etiqueta|stock</code> (sin stock = ilimitado). No cambies la clave una vez en uso.</p>%s</td></tr>', esc_attr($n), esc_textarea($s['gifts']), self::stock_summary());
+        echo '<tr><th>Regalos</th><td>' . self::gifts_repeater($n) . self::stock_summary() . '</td></tr>';
         printf('<tr><th>IDs de membresía</th><td><input name="%s[levels]" value="%s" class="regular-text"><p class="description">Separados por comas. Vacío = todas.</p></td></tr>', esc_attr($n), esc_attr($s['levels']));
         printf('<tr><th>Recordatorio</th><td>Cada <input type="number" min="0" name="%1$s[reminder_days]" value="%2$d" style="width:70px"> días (0 = desactivado), máximo <input type="number" min="0" max="10" name="%1$s[reminder_max]" value="%3$d" style="width:70px"> avisos por solicitud.</td></tr>', esc_attr($n), (int) $s['reminder_days'], (int) $s['reminder_max']);
         printf('<tr><th>Límite</th><td><label><input type="checkbox" name="%s[one_per_user]" value="1" %s> Un único regalo por usuario (las renovaciones no generan otro)</label></td></tr>', esc_attr($n), checked(!empty($s['one_per_user']), true, false));

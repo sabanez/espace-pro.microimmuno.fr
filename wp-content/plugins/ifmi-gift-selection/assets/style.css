@@ -7,3 +7,10 @@
 .ifmig-form input[type=text],.ifmig-form textarea{width:100%;max-width:520px}
 .ifmig-notice{padding:12px 16px;border-left:4px solid #0b5cab;background:#f3f7fb;margin-bottom:1em}
 .ifmig-notice.ifmig-error{border-color:#c0392b;background:#fdf1ef}
+.ifmig-form .ifmig-gift-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px}
+.ifmig-gift{display:block;border:2px solid #ddd;border-radius:6px;padding:12px;cursor:pointer}
+.ifmig-gift:has(input:checked){border-color:#0b5cab;background:#f3f7fb}
+.ifmig-gift.is-soldout{opacity:.5;cursor:not-allowed}
+.ifmig-gift img{display:block;width:100%;height:auto;margin:8px 0}
+.ifmig-gift-name{font-weight:700}
+.ifmig-gift-desc{display:block;font-size:.9em;color:#555;margin-top:4px}

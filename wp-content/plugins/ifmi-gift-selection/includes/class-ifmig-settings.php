@@ -13,9 +13,13 @@ class IFMIG_Settings
     public static function defaults()
     {
         return array(
-            // Un regalo por línea: "clave|Etiqueta" o "clave|Etiqueta|stock". Sin stock = ilimitado.
-            // La clave no debe cambiar una vez en uso.
-            'gifts'        => "regalo_1|Cadeau 1\nregalo_2|Cadeau 2\nregalo_3|Cadeau 3",
+            // Lista de regalos (se edita en Ajustes). Cada uno: key, label, desc, image (ID adjunto),
+            // stock ('' = ilimitado), active (1/0). La clave no cambia nunca una vez creada.
+            'gifts'        => array(
+                array('key' => 'regalo_1', 'label' => 'Cadeau 1', 'desc' => '', 'image' => 0, 'stock' => '', 'active' => 1),
+                array('key' => 'regalo_2', 'label' => 'Cadeau 2', 'desc' => '', 'image' => 0, 'stock' => '', 'active' => 1),
+                array('key' => 'regalo_3', 'label' => 'Cadeau 3', 'desc' => '', 'image' => 0, 'stock' => '', 'active' => 1),
+            ),
             // IDs de membresía (UMP) que dan derecho a regalo, separados por comas. Vacío = todas.
             'levels'       => '',
             // Recordatorio: días sin elegir antes de cada aviso (0 = desactivado) y máximo de avisos.
@@ -41,24 +45,69 @@ class IFMIG_Settings
         return isset($all[$key]) ? $all[$key] : null;
     }
 
-    /** @return array clave => array('label' => string, 'stock' => int|null)  (null = ilimitado) */
+    /**
+     * Regalos configurados (activos e inactivos), en orden.
+     * @return array clave => array('label','desc','image','stock' (int|null),'active' (bool))
+     */
     public static function gift_defs()
     {
+        $raw = self::get('gifts');
+        if (is_string($raw)) { // formato antiguo (v0.1/0.2): "clave|Etiqueta|stock" por línea
+            $raw = self::parse_legacy($raw);
+        }
         $out = array();
-        foreach (preg_split('/\r\n|\r|\n/', (string) self::get('gifts')) as $line) {
-            $parts = array_map('trim', explode('|', $line, 3));
-            if (count($parts) >= 2 && $parts[0] !== '' && $parts[1] !== '') {
-                $stock = (isset($parts[2]) && $parts[2] !== '' && ctype_digit($parts[2])) ? (int) $parts[2] : null;
-                $out[sanitize_key($parts[0])] = array('label' => $parts[1], 'stock' => $stock);
+        foreach ((array) $raw as $g) {
+            $key   = isset($g['key']) ? sanitize_key($g['key']) : '';
+            $label = isset($g['label']) ? trim((string) $g['label']) : '';
+            if ($key === '' || $label === '') {
+                continue;
             }
+            $stock = (isset($g['stock']) && $g['stock'] !== '' && ctype_digit((string) $g['stock'])) ? (int) $g['stock'] : null;
+            $out[$key] = array(
+                'label'  => $label,
+                'desc'   => isset($g['desc']) ? (string) $g['desc'] : '',
+                'image'  => isset($g['image']) ? (int) $g['image'] : 0,
+                'stock'  => $stock,
+                'active' => !isset($g['active']) || !empty($g['active']),
+            );
         }
         return apply_filters('ifmig_gift_defs', $out);
     }
 
-    /** @return array clave => etiqueta */
+    private static function parse_legacy($text)
+    {
+        $rows = array();
+        foreach (preg_split('/\r\n|\r|\n/', $text) as $line) {
+            $p = array_map('trim', explode('|', $line, 3));
+            if (count($p) >= 2 && $p[0] !== '' && $p[1] !== '') {
+                $rows[] = array('key' => $p[0], 'label' => $p[1], 'stock' => $p[2] ?? '', 'active' => 1);
+            }
+        }
+        return $rows;
+    }
+
+    /** Regalos que se pueden elegir ahora: clave => etiqueta. */
     public static function gifts()
     {
+        $out = array();
+        foreach (self::gift_defs() as $key => $d) {
+            if ($d['active']) {
+                $out[$key] = $d['label'];
+            }
+        }
+        return $out;
+    }
+
+    /** Etiquetas de todos los regalos, también inactivos (histórico, admin y CSV). */
+    public static function gift_labels_all()
+    {
         return wp_list_pluck(self::gift_defs(), 'label');
+    }
+
+    public static function gift_image_url($key, $size = 'medium')
+    {
+        $defs = self::gift_defs();
+        return !empty($defs[$key]['image']) ? (string) wp_get_attachment_image_url($defs[$key]['image'], $size) : '';
     }
 
     /** Unidades restantes de un regalo (null = ilimitado). */

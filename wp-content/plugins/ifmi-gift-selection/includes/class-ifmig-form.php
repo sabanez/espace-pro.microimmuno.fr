@@ -94,16 +94,21 @@ class IFMIG_Form
         $out .= '<input type="hidden" name="request_id" value="' . (int) $request->id . '">';
         $out .= wp_nonce_field(self::ACTION . $request->id, '_wpnonce', true, false);
 
-        $out .= '<fieldset class="ifmig-gifts"><legend><strong>Votre cadeau</strong></legend>';
+        $out .= '<fieldset class="ifmig-gifts"><legend><strong>Votre cadeau</strong></legend><div class="ifmig-gift-grid">';
+        $defs = IFMIG_Settings::gift_defs();
         foreach (IFMIG_Settings::gifts() as $key => $label) {
             $soldout = IFMIG_Settings::remaining($key) === 0;
+            $img     = IFMIG_Settings::gift_image_url($key);
             $out    .= sprintf(
-                '<label><input type="radio" name="gift" value="%s" required %s %s> %s%s</label>',
-                esc_attr($key), checked($chosen, $key, false), disabled($soldout, true, false), esc_html($label),
-                $soldout ? ' <em>(épuisé)</em>' : ''
+                '<label class="ifmig-gift%s"><input type="radio" name="gift" value="%s" required %s %s>%s<span class="ifmig-gift-name">%s%s</span>%s</label>',
+                $soldout ? ' is-soldout' : '',
+                esc_attr($key), checked($chosen, $key, false), disabled($soldout, true, false),
+                $img ? '<img src="' . esc_url($img) . '" alt="">' : '',
+                esc_html($label), $soldout ? ' <em>(épuisé)</em>' : '',
+                $defs[$key]['desc'] !== '' ? '<span class="ifmig-gift-desc">' . esc_html($defs[$key]['desc']) . '</span>' : ''
             );
         }
-        $out .= '</fieldset><fieldset><legend><strong>Adresse de livraison</strong></legend>';
+        $out .= '</div></fieldset><fieldset><legend><strong>Adresse de livraison</strong></legend>';
         foreach (self::fields() as $key => $def) {
             $out .= sprintf(
                 '<div class="ifmig-row"><label for="ifmig-%1$s">%2$s%3$s</label><input type="text" id="ifmig-%1$s" name="%1$s" value="%4$s" %5$s></div>',
@@ -161,7 +166,7 @@ class IFMIG_Form
     private static function notify($uid, $row)
     {
         $user  = get_userdata($uid);
-        $gifts = IFMIG_Settings::gifts();
+        $gifts = IFMIG_Settings::gift_labels_all();
         $label = $gifts[$row->gift_key] ?? $row->gift_key;
         $addr  = trim("{$row->first_name} {$row->last_name}\n{$row->addr1}\n{$row->addr2}\n{$row->zip} {$row->city}\n{$row->country}\n{$row->phone}");
 

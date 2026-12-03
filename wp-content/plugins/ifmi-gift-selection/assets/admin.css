@@ -1,0 +1,7 @@
+.ifmig-gift-row{display:flex;gap:16px;align-items:flex-start;background:#fff;border:1px solid #c3c4c7;padding:12px;margin-bottom:10px;max-width:760px}
+.ifmig-gr-img{width:110px;text-align:center}
+.ifmig-gr-img img{display:block;max-width:100px;height:auto;margin:0 auto 6px}
+.ifmig-gr-main{flex:1}
+.ifmig-gr-main input,.ifmig-gr-main textarea{width:100%;margin-bottom:6px}
+.ifmig-gr-side label{display:block;margin-bottom:8px}
+.ifmig-gr-actions button{margin-right:8px}
