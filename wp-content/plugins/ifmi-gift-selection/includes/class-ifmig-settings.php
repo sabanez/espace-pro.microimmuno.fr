@@ -30,6 +30,8 @@ class IFMIG_Settings
             'limit'        => 'year',
             // Días tras el envío (o anulación) tras los cuales se borra la dirección. 0 = no borrar.
             'retention_days' => 180,
+            // Plantillas de email personalizadas: id => array(subject, body). Vacío = plantilla de fábrica.
+            'emails'       => array(),
             // ID de la página que contiene el shortcode [ifmi_gift_form].
             'form_page_id' => 0,
             // Destinatarios del aviso interno (separados por comas). Vacío = email del administrador.

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: IFMi Gift Selection
  * Description: Cadeau de adhesión/renovación para Ultimate Membership Pro: al confirmarse un pago se crea una solicitud pendiente, el médico elige 1 de N regalos e indica la dirección de envío (autorrellenada desde su ficha). Incluye listado de admin y exportación CSV.
- * Version: 0.4.0
+ * Version: 0.5.0
  * Text Domain: ifmi-gift
  * Requires PHP: 7.4
  */
@@ -11,13 +11,14 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('IFMIG_VERSION', '0.4.0');
+define('IFMIG_VERSION', '0.5.0');
 define('IFMIG_DB_VERSION', '3');
 define('IFMIG_PATH', plugin_dir_path(__FILE__));
 define('IFMIG_URL', plugin_dir_url(__FILE__));
 
 require_once IFMIG_PATH . 'includes/class-ifmig-settings.php';
 require_once IFMIG_PATH . 'includes/class-ifmig-db.php';
+require_once IFMIG_PATH . 'includes/class-ifmig-emails.php';
 require_once IFMIG_PATH . 'includes/class-ifmig-trigger.php';
 require_once IFMIG_PATH . 'includes/class-ifmig-reminder.php';
 require_once IFMIG_PATH . 'includes/class-ifmig-privacy.php';

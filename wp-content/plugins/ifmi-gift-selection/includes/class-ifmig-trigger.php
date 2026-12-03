@@ -42,9 +42,7 @@ class IFMIG_Trigger
             return;
         }
         // Ya enviado: no se puede anular; se avisa al equipo para que decida.
-        $to = IFMIG_Settings::get('notify_to') ?: get_option('admin_email');
-        wp_mail(array_map('trim', explode(',', $to)), 'Remboursement après envoi du cadeau IFMi',
-            "Un paiement a été remboursé alors que le cadeau a déjà été envoyé.\nUtilisateur #" . (int) $uid . ", niveau " . (int) $lid . ", demande #" . (int) $row->id . '.');
+        IFMIG_Emails::send('refund', IFMIG_Emails::team(), IFMIG_Emails::vars((int) $uid, $row));
     }
 
     private static function is_eligible($uid, $lid)
@@ -57,21 +55,11 @@ class IFMIG_Trigger
     public static function email_user($uid, $request_id, $reminder = false)
     {
         $user = get_userdata($uid);
-        $url  = IFMIG_Settings::form_url($request_id);
-        if (!$user || !$url) {
-            return;
+        $row  = IFMIG_DB::get($request_id);
+        if (!$user || !$row || !IFMIG_Settings::form_url($request_id)) {
+            return false;
         }
-        $subject = $reminder ? 'Rappel : choisissez votre cadeau d\'adhésion' : 'Choisissez votre cadeau d\'adhésion';
-        $intro   = $reminder
-            ? "Vous n'avez pas encore choisi votre cadeau d'adhésion. Il vous suffit de le sélectionner et de nous indiquer l'adresse de livraison :"
-            : "Merci pour votre adhésion. Vous pouvez dès maintenant choisir votre cadeau et nous indiquer l'adresse de livraison :";
-        $body    = "Bonjour,\n\n" . $intro . "\n\n"
-            . esc_url_raw($url) . "\n\nCordialement,\nL'équipe IFMi";
-        $sent = wp_mail($user->user_email, $subject, $body);
-        if (!$sent) {
-            error_log('[ifmi-gift-selection] wp_mail a échoué pour la demande #' . (int) $request_id);
-        }
-        return $sent;
+        return IFMIG_Emails::send($reminder ? 'reminder' : 'invite', $user->user_email, IFMIG_Emails::vars($uid, $row));
     }
 
     public static function enqueue()

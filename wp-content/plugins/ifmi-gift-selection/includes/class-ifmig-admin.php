@@ -18,6 +18,7 @@ class IFMIG_Admin
         add_action('admin_enqueue_scripts', array(__CLASS__, 'assets'));
         add_action('admin_post_ifmig_export', array(__CLASS__, 'export_csv'));
         add_action('admin_post_ifmig_ship', array(__CLASS__, 'ship'));
+        add_action('admin_post_ifmig_test_email', array(__CLASS__, 'test_email'));
         add_action('admin_post_ifmig_row', array(__CLASS__, 'row_action'));
         add_action('admin_post_ifmig_save', array(__CLASS__, 'save_edit'));
         add_action('admin_notices', array(__CLASS__, 'config_notices'));
@@ -345,6 +346,62 @@ class IFMIG_Admin
         return $out;
     }
 
+    /** Guarda solo lo que difiere de la plantilla de fábrica (vacío = seguir la de fábrica). */
+    private static function sanitize_emails($in)
+    {
+        $out = array();
+        foreach (IFMIG_Emails::defaults() as $id => $def) {
+            $subject = sanitize_text_field($in[$id]['subject'] ?? '');
+            $body    = str_replace("\r\n", "\n", sanitize_textarea_field($in[$id]['body'] ?? ''));
+            $out[$id] = array(
+                'subject' => $subject === $def['subject'] ? '' : $subject,
+                'body'    => $body === $def['body'] ? '' : $body,
+            );
+        }
+        return $out;
+    }
+
+    /** Envía la plantilla indicada al email del usuario actual con datos de ejemplo. */
+    public static function test_email()
+    {
+        if (!current_user_can(self::CAP)) {
+            wp_die('Accès refusé.', '', array('response' => 403));
+        }
+        check_admin_referer('ifmig_test_email');
+        $id = isset($_POST['tpl']) ? sanitize_key($_POST['tpl']) : '';
+        $ok = false;
+        if (isset(IFMIG_Emails::templates()[$id])) {
+            $vars = IFMIG_Emails::vars(get_current_user_id());
+            $vars['{form_url}']   = IFMIG_Settings::form_url() ?: home_url('/');
+            $vars['{gift}']       = 'Cadeau d\'exemple';
+            $vars['{address}']    = "Jean Dupont\n1 rue de l'Exemple\n75001 Paris\nFrance";
+            $vars['{request_id}'] = '0';
+            $ok = IFMIG_Emails::send($id, wp_get_current_user()->user_email, $vars);
+        }
+        wp_safe_redirect(add_query_arg(array('page' => 'ifmig-settings', 'test' => $ok ? 'ok' : 'fail'), admin_url('admin.php')));
+        exit;
+    }
+
+    private static function emails_ui($n)
+    {
+        $html = '<h2>Plantillas de email</h2><p>Texto plano. Marcadores disponibles en cada plantilla; si un marcador no tiene valor se deja vacío. '
+            . 'Para volver a la plantilla de fábrica, deja el asunto y el cuerpo como estaban o vacíos.</p>';
+        foreach (IFMIG_Emails::templates() as $id => $meta) {
+            $tpl   = IFMIG_Emails::get($id);
+            $html .= sprintf(
+                '<details style="margin:0 0 10px;max-width:760px;background:#fff;border:1px solid #c3c4c7;padding:8px 12px"><summary><strong>%s</strong> <span style="color:#666">→ %s</span></summary>'
+                . '<p><label>Asunto<br><input type="text" class="large-text" name="%s[emails][%s][subject]" value="%s"></label></p>'
+                . '<p><label>Cuerpo<br><textarea class="large-text" rows="9" name="%s[emails][%s][body]">%s</textarea></label></p>'
+                . '<p class="description">Marcadores: <code>%s</code></p></details>',
+                esc_html($meta['label']), esc_html($meta['to']),
+                esc_attr($n), esc_attr($id), esc_attr($tpl['subject']),
+                esc_attr($n), esc_attr($id), esc_textarea($tpl['body']),
+                esc_html($meta['vars'])
+            );
+        }
+        return $html;
+    }
+
     public static function sanitize($in)
     {
         return array(
@@ -355,6 +412,7 @@ class IFMIG_Admin
             'retention_days' => absint($in['retention_days'] ?? 0),
             'levels'       => preg_replace('/[^0-9,]/', '', (string) ($in['levels'] ?? '')),
             'form_page_id' => absint($in['form_page_id'] ?? 0),
+            'emails'       => self::sanitize_emails($in['emails'] ?? array()),
             'notify_to'    => sanitize_text_field($in['notify_to'] ?? ''),
         );
     }
@@ -427,7 +485,13 @@ class IFMIG_Admin
         }
         $s = IFMIG_Settings::all();
         $n = IFMIG_Settings::OPTION;
-        echo '<div class="wrap"><h1>Ajustes · Cadeaux IFMi</h1><form method="post" action="options.php">';
+        echo '<div class="wrap"><h1>Ajustes · Cadeaux IFMi</h1>';
+        if (isset($_GET['test'])) {
+            echo $_GET['test'] === 'ok'
+                ? '<div class="notice notice-success"><p>Email de prueba enviado.</p></div>'
+                : '<div class="notice notice-error"><p>No se pudo enviar el email de prueba.</p></div>';
+        }
+        echo '<form method="post" action="options.php">';
         settings_fields('ifmig');
         echo '<table class="form-table">';
         echo '<tr><th>Regalos</th><td>' . self::gifts_repeater($n) . self::stock_summary() . '</td></tr>';
@@ -445,7 +509,18 @@ class IFMIG_Admin
         )) . '<p class="description">Página que contiene el shortcode <code>[ifmi_gift_form]</code>.</p></td></tr>';
         printf('<tr><th>Aviso interno a</th><td><input name="%s[notify_to]" value="%s" class="regular-text"><p class="description">Emails separados por comas. Vacío = admin del sitio.</p></td></tr>', esc_attr($n), esc_attr($s['notify_to']));
         echo '</table>';
+        echo self::emails_ui($n);
         submit_button();
-        echo '</form></div>';
+        echo '</form>';
+
+        echo '<h2>Enviar email de prueba</h2><form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+        echo '<input type="hidden" name="action" value="ifmig_test_email">' . wp_nonce_field('ifmig_test_email', '_wpnonce', true, false);
+        echo '<select name="tpl">';
+        foreach (IFMIG_Emails::templates() as $id => $meta) {
+            printf('<option value="%s">%s</option>', esc_attr($id), esc_html($meta['label']));
+        }
+        echo '</select> ';
+        submit_button('Enviar a mi email', 'secondary', '', false);
+        echo '<p class="description">Usa la plantilla guardada (guarda los cambios antes) con datos de ejemplo.</p></form></div>';
     }
 }

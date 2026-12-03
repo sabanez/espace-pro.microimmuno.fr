@@ -34,3 +34,10 @@
 - Admin: editar solicitud (regalo y dirección), anular, deshacer envío y reabrir. Estado nuevo `cancelled`
   (DB v3: columna `cancelled_at`). Precarga de usuarios en el listado.
 - Formulario: si `?req=` apunta a una solicitud no pendiente, usa la más antigua pendiente.
+
+## 0.5.0
+- Plantillas de email editables en Ajustes (asunto y cuerpo, texto plano, en francés por defecto): invitación,
+  recordatorio, confirmación al médico, aviso interno de nueva elección y aviso interno de reembolso tras el envío.
+  Marcadores: `{first_name}` `{last_name}` `{email}` `{form_url}` `{gift}` `{address}` `{year}` `{site_name}` `{request_id}`.
+  Solo se guarda lo que difiere de la plantilla de fábrica. Botón para enviar un email de prueba.
+- Sin validación de formato de dirección/teléfono (decisión: el formulario atiende a varios países).

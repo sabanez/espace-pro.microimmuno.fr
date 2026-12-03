@@ -168,17 +168,11 @@ class IFMIG_Form
 
     private static function notify($uid, $row)
     {
-        $user  = get_userdata($uid);
-        $gifts = IFMIG_Settings::gift_labels_all();
-        $label = $gifts[$row->gift_key] ?? $row->gift_key;
-        $addr  = trim("{$row->first_name} {$row->last_name}\n{$row->addr1}\n{$row->addr2}\n{$row->zip} {$row->city}\n{$row->country}\n{$row->phone}");
-
+        $user = get_userdata($uid);
+        $vars = IFMIG_Emails::vars($uid, $row);
         if ($user) {
-            wp_mail($user->user_email, 'Votre choix de cadeau',
-                "Bonjour,\n\nNous avons bien enregistré votre choix : {$label}\n\nAdresse de livraison :\n{$addr}\n\nCordialement,\nL'équipe IFMi");
+            IFMIG_Emails::send('confirm', $user->user_email, $vars);
         }
-        $to = IFMIG_Settings::get('notify_to') ?: get_option('admin_email');
-        wp_mail(array_map('trim', explode(',', $to)), 'Nouveau choix de cadeau IFMi',
-            "Médecin : " . ($user ? $user->user_email : "#{$uid}") . "\nCadeau : {$label}\nAdhésion/renouvellement {$row->period_year} (niveau {$row->level_id}, commande {$row->order_id})\n\n{$addr}");
+        IFMIG_Emails::send('internal', IFMIG_Emails::team(), $vars);
     }
 }
