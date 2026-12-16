@@ -41,7 +41,14 @@ class IFMIG_Reminder
         if (!IFMIG_Settings::form_url()) {
             return; // sin página del formulario no hay enlace que enviar: no se gastan avisos
         }
+        if (!IFMIG_Settings::any_gift_available()) {
+            return; // todo agotado: no hay nada que ofrecer
+        }
         foreach (IFMIG_DB::due_for_reminder($days, $max) as $row) {
+            if (!IFMIG_Settings::can_choose((int) $row->user_id)) {
+                IFMIG_DB::postpone_reminder((int) $row->id); // no bloquea la cola de 100 por día
+                continue;
+            }
             // Se cuenta el intento aunque falle el envío: evita reintentos infinitos cada día.
             IFMIG_DB::mark_reminded($row->id);
             IFMIG_Trigger::email_user((int) $row->user_id, (int) $row->id, true);

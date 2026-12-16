@@ -1,16 +1,40 @@
-.ifmig-banner{background:#0b5cab;color:#fff;text-align:center;padding:10px 16px;font-size:15px}
+/* Valores tomados de los formularios del sitio (inscripción UMP y tema hijo). */
+.ifmig-banner{background:#006ab4;color:#fff;text-align:center;padding:10px 16px;font-family:"Poppins",sans-serif;font-size:14px}
 .ifmig-banner a{color:#fff;font-weight:700;text-decoration:underline;margin-left:8px}
-.ifmig-form fieldset{border:0;margin:0 0 1.5em;padding:0}
-.ifmig-form .ifmig-gifts label{display:block;margin:.4em 0}
-.ifmig-form .ifmig-row{margin:0 0 1em}
-.ifmig-form .ifmig-row label{display:block;font-weight:600;margin-bottom:.25em}
-.ifmig-form input[type=text],.ifmig-form textarea{width:100%;max-width:520px}
-.ifmig-notice{padding:12px 16px;border-left:4px solid #0b5cab;background:#f3f7fb;margin-bottom:1em}
-.ifmig-notice.ifmig-error{border-color:#c0392b;background:#fdf1ef}
-.ifmig-form .ifmig-gift-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px}
-.ifmig-gift{display:block;border:2px solid #ddd;border-radius:6px;padding:12px;cursor:pointer}
-.ifmig-gift:has(input:checked){border-color:#0b5cab;background:#f3f7fb}
-.ifmig-gift.is-soldout{opacity:.5;cursor:not-allowed}
-.ifmig-gift img{display:block;width:100%;height:auto;margin:8px 0}
-.ifmig-gift-name{font-weight:700}
-.ifmig-gift-desc{display:block;font-size:.9em;color:#555;margin-top:4px}
+
+.ifmig-form,.ifmig-notice{box-sizing:border-box;max-width:720px;margin:0 auto;font-family:"Poppins",sans-serif}
+.ifmig-form *{box-sizing:border-box}
+.ifmig-form fieldset{border:0;margin:0 0 28px;padding:0;min-width:0}
+.ifmig-form legend{padding:0;margin:0 0 12px;color:#006ab4;font-size:16px;line-height:1.4}
+
+.ifmig-notice{padding:12px 16px;margin-bottom:16px;border-left:4px solid #006ab4;border-radius:5px;background:#e5f0f7;color:#555;font-size:13px}
+.ifmig-notice.ifmig-error{border-color:#dd3559;background:#fdf0f3}
+
+/* Regalos */
+.ifmig-form .ifmig-gift-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.ifmig-form .ifmig-gift{display:block;margin:0;padding:14px;border:2px solid #e5f0f7;border-radius:8px;cursor:pointer;color:#555;font-size:13px;transition:border-color .2s,background-color .2s}
+.ifmig-form .ifmig-gift:hover{border-color:#006ab4}
+.ifmig-form .ifmig-gift:has(input:checked){border-color:#006ab4;background:#e5f0f7}
+.ifmig-form .ifmig-gift.is-soldout{opacity:.5;cursor:not-allowed}
+.ifmig-form .ifmig-gift input{margin:0 8px 0 0}
+.ifmig-form .ifmig-gift img{display:block;width:100%;height:auto;margin:10px 0;border-radius:5px}
+.ifmig-form .ifmig-gift-name{font-weight:600}
+.ifmig-form .ifmig-gift-desc{display:block;margin-top:6px;color:#737373;font-size:12px;line-height:1.5}
+
+/* Dirección: dos campos por fila en escritorio */
+.ifmig-form .ifmig-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 10px}
+.ifmig-form .ifmig-row label{display:block;margin:0 0 8px;color:#555;font-size:12px;font-weight:600;line-height:26px}
+.ifmig-form .ifmig-row input[type=text]{display:block;width:100%;height:45px;margin:0;padding:12px;background-color:#e5f0f7;border:1px solid #e5f0f7;border-radius:5px;color:#333333ad;font-family:"Poppins",sans-serif;font-size:12px;font-weight:600}
+.ifmig-form .ifmig-row input[type=text]:focus{background-color:#fff;border-color:#006ab4;outline:0}
+.ifmig-required{color:#f00}
+
+.ifmig-form .ifmig-consent{margin:0;padding:0;color:#737373;font-size:12px;line-height:1.6}
+.ifmig-form .ifmig-consent input{margin:0 8px 0 0}
+.ifmig-form .ifmig-submit{margin:20px 0 0;padding:0;text-align:right}
+.ifmig-form .ifmig-submit button{min-height:40px;padding:10px 25px;background:#ef7d00;border:2px solid #ef7d00;border-radius:8px;color:#e1edf5;font-family:"Poppins",sans-serif;font-size:15px;font-weight:600;line-height:16px;cursor:pointer}
+.ifmig-form .ifmig-submit button:hover{background:#006ab4;border-color:#006ab4;color:#fff}
+
+@media only screen and (max-width:767px){
+.ifmig-form .ifmig-fields{grid-template-columns:minmax(0,1fr)}
+.ifmig-form .ifmig-submit button{width:100%}
+}

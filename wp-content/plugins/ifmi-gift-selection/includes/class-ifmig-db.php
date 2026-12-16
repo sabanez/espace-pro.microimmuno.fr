@@ -61,23 +61,45 @@ class IFMIG_DB
         }
     }
 
-    /** @return int|false id de la nueva solicitud, o false si ya existía (idempotencia). */
-    public static function create_pending($uid, $lid, $order_id)
+    /**
+     * El bloqueo por usuario hace atómicos "comprobar el límite" + "insertar": dos pagos
+     * simultáneos no generan dos regalos.
+     *
+     * @return int|false id de la nueva solicitud, o false si ya existía o se alcanzó el límite.
+     */
+    public static function create_pending($uid, $lid, $order_id, $ref = '')
     {
         global $wpdb;
-        $year  = (int) current_time('Y');
-        $limit = IFMIG_Settings::get('limit');
-        if (($limit === 'user' && self::user_has_request($uid))
-            || ($limit === 'year' && self::user_has_request($uid, $year))) {
+        $lock = $wpdb->prefix . 'ifmig_u' . (int) $uid;
+        if (!$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 10)', $lock))) {
+            error_log('[ifmi-gift-selection] verrou indisponible, demande non créée (user ' . (int) $uid . ')');
             return false;
         }
-        $ref  = $order_id > 0 ? 'o' . (int) $order_id : sprintf('u%d-l%d-%d', $uid, $lid, $year);
-        $rows = $wpdb->query($wpdb->prepare(
-            'INSERT IGNORE INTO ' . self::table() . ' (ref, user_id, order_id, level_id, period_year, status, created_at)
-             VALUES (%s, %d, %d, %d, %d, %s, %s)',
-            $ref, $uid, $order_id, $lid, $year, 'pending', current_time('mysql')
-        ));
-        return $rows ? (int) $wpdb->insert_id : false;
+        try {
+            $year = (int) current_time('Y');
+            if (self::limit_reached($uid)) {
+                return false;
+            }
+            if ($ref === '') {
+                $ref = $order_id > 0 ? 'o' . (int) $order_id : sprintf('u%d-l%d-%d', $uid, $lid, $year);
+            }
+            $rows = $wpdb->query($wpdb->prepare(
+                'INSERT IGNORE INTO ' . self::table() . ' (ref, user_id, order_id, level_id, period_year, status, created_at)
+                 VALUES (%s, %d, %d, %d, %d, %s, %s)',
+                $ref, $uid, $order_id, $lid, $year, 'pending', current_time('mysql')
+            ));
+            return $rows ? (int) $wpdb->insert_id : false;
+        } finally {
+            $wpdb->query($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
+        }
+    }
+
+    /** ¿Impide el ajuste "límite" crear otra solicitud para este usuario? */
+    public static function limit_reached($uid)
+    {
+        $limit = IFMIG_Settings::get('limit');
+        return ($limit === 'user' && self::user_has_request($uid))
+            || ($limit === 'year' && self::user_has_request($uid, (int) current_time('Y')));
     }
 
     /** ¿Tiene el usuario una solicitud vigente (las anuladas no cuentan)? Con $year, solo de ese año. */
@@ -134,14 +156,21 @@ class IFMIG_DB
         ));
     }
 
-    /** Unidades ya comprometidas de un regalo (elegidas o enviadas). */
-    public static function count_gift($key)
+    /** Unidades comprometidas (elegidas o enviadas) de un regalo en un año natural: el stock es anual. */
+    public static function count_gift($key, $year = 0)
     {
         global $wpdb;
         return (int) $wpdb->get_var($wpdb->prepare(
-            'SELECT COUNT(*) FROM ' . self::table() . " WHERE gift_key = %s AND status IN ('chosen','shipped')",
-            $key
+            'SELECT COUNT(*) FROM ' . self::table() . " WHERE gift_key = %s AND status IN ('chosen','shipped') AND YEAR(chosen_at) = %d",
+            $key, $year ?: (int) current_time('Y')
         ));
+    }
+
+    /** ¿Alguna solicitud, de cualquier año, apunta a este regalo? (para no perder el histórico) */
+    public static function gift_has_history($key)
+    {
+        global $wpdb;
+        return (bool) $wpdb->get_var($wpdb->prepare('SELECT 1 FROM ' . self::table() . ' WHERE gift_key = %s LIMIT 1', $key));
     }
 
     /**
@@ -196,6 +225,13 @@ class IFMIG_DB
             'UPDATE ' . self::table() . ' SET reminder_count = reminder_count + 1, last_reminder_at = %s WHERE id = %d',
             current_time('mysql'), $id
         ));
+    }
+
+    /** Aplaza el recordatorio sin consumir un aviso (sin membresía activa, fuera del modo de prueba...). */
+    public static function postpone_reminder($id)
+    {
+        global $wpdb;
+        $wpdb->update(self::table(), array('last_reminder_at' => current_time('mysql')), array('id' => $id));
     }
 
     public static function mark_shipped(array $ids)
@@ -286,6 +322,10 @@ class IFMIG_DB
         global $wpdb;
         $row = self::get($id);
         if (!$row || $row->status === 'cancelled') {
+            return false;
+        }
+        // Una solicitud elegida o enviada no puede quedarse sin regalo.
+        if ($row->status !== 'pending' && $data['gift_key'] === '') {
             return false;
         }
         if ($row->status === 'pending' && $data['gift_key'] !== '') {

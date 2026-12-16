@@ -19,6 +19,7 @@ class IFMIG_Emails
             'confirm'  => array('label' => 'Confirmación de la elección', 'to' => 'Médico', 'vars' => '{first_name} {last_name} {gift} {address} {year} {site_name}'),
             'internal' => array('label' => 'Aviso interno: nueva elección', 'to' => 'Equipo', 'vars' => '{email} {first_name} {last_name} {gift} {address} {year} {request_id}'),
             'refund'   => array('label' => 'Aviso interno: reembolso tras el envío', 'to' => 'Equipo', 'vars' => '{email} {year} {request_id}'),
+            'refund_review' => array('label' => 'Aviso interno: reembolso a revisar (varios pagos)', 'to' => 'Equipo', 'vars' => '{email} {year} {request_id}'),
         );
     }
 
@@ -44,6 +45,10 @@ class IFMIG_Emails
             'refund' => array(
                 'subject' => 'Remboursement après envoi du cadeau IFMi',
                 'body'    => "Un paiement a été remboursé alors que le cadeau a déjà été envoyé.\n\nMédecin : {email}\nAnnée : {year} (demande #{request_id})",
+            ),
+            'refund_review' => array(
+                'subject' => 'Remboursement à vérifier (cadeau IFMi)',
+                'body'    => "Un paiement a été remboursé, mais ce médecin a plusieurs paiements cette année. La demande de cadeau n'a pas été modifiée : merci de vérifier.\n\nMédecin : {email}\nAnnée : {year} (demande #{request_id})",
             ),
         );
     }

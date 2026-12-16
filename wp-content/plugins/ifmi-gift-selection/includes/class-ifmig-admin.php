@@ -21,6 +21,7 @@ class IFMIG_Admin
         add_action('admin_post_ifmig_test_email', array(__CLASS__, 'test_email'));
         add_action('admin_post_ifmig_row', array(__CLASS__, 'row_action'));
         add_action('admin_post_ifmig_save', array(__CLASS__, 'save_edit'));
+        add_action('admin_post_ifmig_create', array(__CLASS__, 'create_manual'));
         add_action('admin_notices', array(__CLASS__, 'config_notices'));
     }
 
@@ -80,13 +81,16 @@ class IFMIG_Admin
 
         echo '<div class="wrap"><h1>Cadeaux IFMi</h1>';
         $msgs = array('cancel' => 'Solicitud anulada (el stock queda liberado).', 'unship' => 'Envío deshecho: vuelve a "Elegido".',
-            'reopen' => 'Solicitud reabierta: el médico puede volver a elegir.', 'saved' => 'Cambios guardados.', 'fail' => 'No se pudo aplicar la acción (estado no válido).');
+            'reopen' => 'Solicitud reabierta: el médico puede volver a elegir.', 'saved' => 'Cambios guardados.', 'fail' => 'No se pudo aplicar la acción (estado no válido).',
+            'nogift' => 'No se guardó: una solicitud elegida o enviada necesita un regalo.');
         if (isset($_GET['done'], $msgs[$_GET['done']])) {
-            printf('<div class="notice notice-%s"><p>%s</p></div>', $_GET['done'] === 'fail' ? 'error' : 'success', esc_html($msgs[$_GET['done']]));
+            printf('<div class="notice notice-%s"><p>%s</p></div>', in_array($_GET['done'], array('fail', 'nogift'), true) ? 'error' : 'success', esc_html($msgs[$_GET['done']]));
         }
         if (isset($_GET['shipped'])) {
             printf('<div class="notice notice-success"><p>%d solicitud(es) marcadas como enviadas.</p></div>', absint($_GET['shipped']));
         }
+
+        self::manual_ui();
 
         // Filtros + exportación (la exportación respeta los filtros).
         echo '<form method="get" style="margin:1em 0"><input type="hidden" name="page" value="' . esc_attr(self::SLUG) . '">';
@@ -133,6 +137,64 @@ class IFMIG_Admin
             ))) . '</div></div>';
         }
         echo '</div>';
+    }
+
+    private static function create_messages()
+    {
+        return array(
+            'ok'       => 'Solicitud creada y email de invitación enviado.',
+            'nomail'   => 'Solicitud creada, pero no se envió el email (revisa la página del formulario, el stock y el envío de correo).',
+            'nouser'   => 'No hay ningún usuario con ese email.',
+            'testmode' => 'Modo de prueba activo: ese email no está en la lista autorizada.',
+            'inactive' => 'Ese usuario no tiene ninguna membresía activa que dé derecho a regalo.',
+            'limit'    => 'No se creó: el usuario ya tiene una solicitud que agota su límite.',
+        );
+    }
+
+    private static function manual_ui()
+    {
+        $msgs = self::create_messages();
+        if (isset($_GET['created'], $msgs[$_GET['created']])) {
+            printf('<div class="notice notice-%s"><p>%s</p></div>', $_GET['created'] === 'ok' ? 'success' : 'warning', esc_html($msgs[$_GET['created']]));
+        }
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="margin:1em 0">';
+        echo '<input type="hidden" name="action" value="ifmig_create">' . wp_nonce_field('ifmig_create', '_wpnonce', true, false);
+        echo '<strong>Crear solicitud a mano:</strong> <input type="email" name="email" placeholder="Email del médico" class="regular-text" required> ';
+        submit_button('Crear y enviar invitación', 'secondary', '', false);
+        echo '</form>';
+    }
+
+    /** Para pagos que no disparan el hook (p. ej. pedidos completados a mano) y para probar sin pagar. */
+    public static function create_manual()
+    {
+        if (!current_user_can(self::CAP)) {
+            wp_die('Accès refusé.', '', array('response' => 403));
+        }
+        check_admin_referer('ifmig_create');
+        $email = isset($_POST['email']) ? sanitize_email(wp_unslash($_POST['email'])) : '';
+        wp_safe_redirect(add_query_arg(array('page' => self::SLUG, 'created' => self::create_for_email($email)), admin_url('admin.php')));
+        exit;
+    }
+
+    /** @return string clave de create_messages() */
+    private static function create_for_email($email)
+    {
+        $user = $email ? get_user_by('email', $email) : false;
+        if (!$user) {
+            return 'nouser';
+        }
+        if (!IFMIG_Settings::user_allowed($user->ID)) {
+            return 'testmode';
+        }
+        $levels = IFMIG_Settings::active_level_ids($user->ID);
+        if (!$levels) {
+            return 'inactive';
+        }
+        $id = IFMIG_DB::create_pending($user->ID, $levels[0], 0, 'm' . $user->ID . '-' . wp_generate_password(12, false));
+        if (!$id) {
+            return 'limit';
+        }
+        return IFMIG_Trigger::email_user($user->ID, $id) ? 'ok' : 'nomail';
     }
 
     private static function row_links($r)
@@ -220,8 +282,10 @@ class IFMIG_Admin
         foreach (array_keys(IFMIG_Form::fields()) as $key) {
             $data[$key] = isset($_POST[$key]) ? mb_substr(sanitize_text_field(wp_unslash($_POST[$key])), 0, 255) : '';
         }
-        $ok = IFMIG_DB::admin_save($id, $data);
-        wp_safe_redirect(add_query_arg(array('page' => self::SLUG, 'done' => $ok ? 'saved' : 'fail'), admin_url('admin.php')));
+        $ok  = IFMIG_DB::admin_save($id, $data);
+        $row = IFMIG_DB::get($id);
+        $err = $row && $row->status !== 'pending' && $row->status !== 'cancelled' && $gift === '' ? 'nogift' : 'fail';
+        wp_safe_redirect(add_query_arg(array('page' => self::SLUG, 'done' => $ok ? 'saved' : $err), admin_url('admin.php')));
         exit;
     }
 
@@ -242,6 +306,13 @@ class IFMIG_Admin
         }
         if (!IFMIG_Settings::gifts()) {
             $problems[] = 'No hay ningún regalo activo.';
+        } elseif (!IFMIG_Settings::any_gift_available()) {
+            $problems[] = 'Todos los regalos están agotados este año: no se envían invitaciones ni recordatorios.';
+        }
+        if (IFMIG_Settings::get('test_mode')) {
+            $problems[] = IFMIG_Settings::test_emails()
+                ? 'Modo de prueba activo: solo los emails autorizados en Ajustes generan solicitud. Los pagos del resto no dan regalo.'
+                : 'Modo de prueba activo y sin emails autorizados: ningún pago genera regalo.';
         }
         foreach ($problems as $msg) {
             echo '<div class="notice notice-warning"><p><strong>Cadeaux IFMi:</strong> ' . esc_html($msg) . '</p></div>';
@@ -309,6 +380,16 @@ class IFMIG_Admin
     {
         $out  = array();
         $used = array();
+        // Claves que un regalo nuevo no puede tomar: las de las filas existentes y las que tienen histórico.
+        $reserved = array();
+        foreach ((array) $rows as $r) {
+            $reserved[sanitize_key($r['key'] ?? '')] = true;
+        }
+        foreach (array_keys(IFMIG_Settings::gift_defs()) as $k) {
+            if (IFMIG_DB::gift_has_history($k)) {
+                $reserved[$k] = true;
+            }
+        }
         foreach ((array) $rows as $r) {
             $label = sanitize_text_field($r['label'] ?? '');
             if ($label === '') {
@@ -318,7 +399,7 @@ class IFMIG_Admin
             if ($key === '') {
                 $base = sanitize_title($label) ?: 'regalo';
                 $key  = $base;
-                for ($i = 2; isset($used[$key]); $i++) {
+                for ($i = 2; isset($used[$key]) || isset($reserved[$key]); $i++) {
                     $key = $base . '-' . $i;
                 }
             }
@@ -338,7 +419,7 @@ class IFMIG_Admin
         }
         // Conservar como inactivos los regalos borrados con histórico.
         foreach (IFMIG_Settings::gift_defs() as $key => $d) {
-            if (!isset($used[$key]) && IFMIG_DB::count_gift($key) > 0) {
+            if (!isset($used[$key]) && IFMIG_DB::gift_has_history($key)) {
                 $out[] = array('key' => $key, 'label' => $d['label'], 'desc' => $d['desc'], 'image' => $d['image'],
                     'stock' => $d['stock'] === null ? '' : (string) $d['stock'], 'active' => 0);
             }
@@ -414,6 +495,8 @@ class IFMIG_Admin
             'form_page_id' => absint($in['form_page_id'] ?? 0),
             'emails'       => self::sanitize_emails($in['emails'] ?? array()),
             'notify_to'    => sanitize_text_field($in['notify_to'] ?? ''),
+            'test_mode'    => empty($in['test_mode']) ? 0 : 1,
+            'test_emails'  => sanitize_textarea_field($in['test_emails'] ?? ''),
         );
     }
 
@@ -462,7 +545,7 @@ class IFMIG_Admin
         }
         $html .= '</div><p><button type="button" class="button" id="ifmig-add">+ Añadir regalo</button></p>';
         $html .= '<script type="text/template" id="ifmig-tpl">' . self::gift_row($name, '__i__', $blank) . '</script>';
-        $html .= '<p class="description">Stock vacío = ilimitado. Un regalo inactivo no se ofrece pero conserva su histórico. Si eliminas uno que ya ha sido elegido, queda como inactivo.</p>';
+        $html .= '<p class="description">Stock = unidades por año natural; vacío = ilimitado. Un regalo inactivo no se ofrece pero conserva su histórico. Si eliminas uno que ya ha sido elegido, queda como inactivo.</p>';
         return $html;
     }
 
@@ -475,7 +558,7 @@ class IFMIG_Admin
                 $items[] = sprintf('%s: %d/%d', esc_html($def['label']), IFMIG_Settings::remaining($key), $def['stock']);
             }
         }
-        return $items ? '<p class="description"><strong>Stock restante:</strong> ' . implode(' · ', $items) . '</p>' : '';
+        return $items ? '<p class="description"><strong>Stock restante en ' . esc_html(current_time('Y')) . ':</strong> ' . implode(' · ', $items) . '</p>' : '';
     }
 
     public static function page_settings()
@@ -494,6 +577,8 @@ class IFMIG_Admin
         echo '<form method="post" action="options.php">';
         settings_fields('ifmig');
         echo '<table class="form-table">';
+        printf('<tr><th>Modo de prueba</th><td><label><input type="checkbox" name="%1$s[test_mode]" value="1" %2$s> Activado</label><p><textarea name="%1$s[test_emails]" rows="3" class="large-text" placeholder="Emails autorizados">%3$s</textarea></p><p class="description">Activado: solo estos emails (separados por comas o líneas) generan solicitud, ven el banner y reciben avisos. Desactívalo para abrirlo a todos; los pagos hechos mientras estaba activo no generan regalo solos.</p></td></tr>',
+            esc_attr($n), checked(!empty($s['test_mode']), true, false), esc_textarea($s['test_emails']));
         echo '<tr><th>Regalos</th><td>' . self::gifts_repeater($n) . self::stock_summary() . '</td></tr>';
         printf('<tr><th>IDs de membresía</th><td><input name="%s[levels]" value="%s" class="regular-text"><p class="description">Separados por comas. Vacío = todas.</p></td></tr>', esc_attr($n), esc_attr($s['levels']));
         printf('<tr><th>Recordatorio</th><td>Cada <input type="number" min="0" name="%1$s[reminder_days]" value="%2$d" style="width:70px"> días (0 = desactivado), máximo <input type="number" min="0" max="10" name="%1$s[reminder_max]" value="%3$d" style="width:70px"> avisos por solicitud.</td></tr>', esc_attr($n), (int) $s['reminder_days'], (int) $s['reminder_max']);

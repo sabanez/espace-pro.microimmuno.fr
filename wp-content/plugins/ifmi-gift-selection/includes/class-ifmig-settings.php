@@ -36,6 +36,10 @@ class IFMIG_Settings
             'form_page_id' => 0,
             // Destinatarios del aviso interno (separados por comas). Vacío = email del administrador.
             'notify_to'    => '',
+            // Modo de prueba: solo los emails de la lista generan solicitud, ven el banner y reciben avisos.
+            // Activado por defecto para que instalar el plugin no afecte a médicos reales.
+            'test_mode'    => 1,
+            'test_emails'  => '',
         );
     }
 
@@ -120,7 +124,55 @@ class IFMIG_Settings
         return !empty($defs[$key]['image']) ? (string) wp_get_attachment_image_url($defs[$key]['image'], $size) : '';
     }
 
-    /** Unidades restantes de un regalo (null = ilimitado). */
+    /** @return string[] emails autorizados en modo de prueba, en minúsculas */
+    public static function test_emails()
+    {
+        return array_values(array_filter(array_map('trim', preg_split('/[\s,;]+/', strtolower((string) self::get('test_emails'))))));
+    }
+
+    /** Fuera del modo de prueba, todos. Dentro, solo los emails de la lista. */
+    public static function user_allowed($uid)
+    {
+        if (!self::get('test_mode')) {
+            return true;
+        }
+        $user = get_userdata($uid);
+        return $user && in_array(strtolower($user->user_email), self::test_emails(), true);
+    }
+
+    /**
+     * Membresías activas (según las fechas de UMP) que dan derecho a regalo.
+     * @return int[]
+     */
+    public static function active_level_ids($uid)
+    {
+        if (!class_exists('\Indeed\Ihc\UserSubscriptions')) {
+            return array();
+        }
+        $ids      = array_map('intval', array_keys((array) \Indeed\Ihc\UserSubscriptions::getAllForUser($uid, true)));
+        $eligible = self::level_ids();
+        return array_values($eligible ? array_intersect($ids, $eligible) : $ids);
+    }
+
+    /** ¿Puede este usuario elegir un regalo ahora? (modo de prueba + membresía activa) */
+    public static function can_choose($uid)
+    {
+        return self::user_allowed($uid)
+            && (bool) apply_filters('ifmig_has_active_membership', (bool) self::active_level_ids($uid), $uid);
+    }
+
+    /** ¿Queda al menos un regalo activo con unidades? */
+    public static function any_gift_available()
+    {
+        foreach (array_keys(self::gifts()) as $key) {
+            if (self::remaining($key) !== 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Unidades restantes de un regalo este año (null = ilimitado). */
     public static function remaining($key)
     {
         $defs = self::gift_defs();

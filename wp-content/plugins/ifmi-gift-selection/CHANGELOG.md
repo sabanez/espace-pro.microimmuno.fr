@@ -41,3 +41,20 @@
   Marcadores: `{first_name}` `{last_name}` `{email}` `{form_url}` `{gift}` `{address}` `{year}` `{site_name}` `{request_id}`.
   Solo se guarda lo que difiere de la plantilla de fábrica. Botón para enviar un email de prueba.
 - Sin validación de formato de dirección/teléfono (decisión: el formulario atiende a varios países).
+
+## 0.6.0
+- Corregido: el formulario se enviaba a `admin-post.php`, y UMP redirige a la portada a los no administradores que
+  pasan por `wp-admin`. Ahora se procesa en la parte pública.
+- Modo de prueba (activado por defecto): solo los emails autorizados generan solicitud y reciben avisos.
+- Creación manual de solicitudes desde el admin (respeta el modo de prueba, la membresía activa y el límite).
+- Solo se puede elegir con una membresía activa; sin ella no hay banner ni recordatorios (no se gastan avisos).
+- Sin regalos disponibles no se envían invitaciones ni recordatorios.
+- El stock pasa a ser por año natural (según la fecha de elección).
+- Reembolsos: se atienden también los de las pasarelas (`ump_paypal_user_do_refund`). Con varios pagos ese año no se
+  anula nada y se avisa al equipo (nueva plantilla "reembolso a revisar").
+- Límite de regalos protegido frente a pagos simultáneos.
+- Admin: una solicitud elegida o enviada no puede quedarse sin regalo; un regalo nuevo no reutiliza claves ajenas.
+
+## 0.6.1
+- Formulario con el mismo estilo que el resto de formularios del sitio (campos, etiquetas y botón).
+- Dirección en dos campos por fila en escritorio y uno por fila en móvil.

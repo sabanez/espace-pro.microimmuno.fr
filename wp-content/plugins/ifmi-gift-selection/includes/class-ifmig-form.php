@@ -13,8 +13,19 @@ class IFMIG_Form
     public static function init()
     {
         add_shortcode('ifmi_gift_form', array(__CLASS__, 'render'));
-        add_action('admin_post_' . self::ACTION, array(__CLASS__, 'handle'));
-        // No hay admin_post_nopriv_: solo usuarios logueados.
+        add_action('wp_enqueue_scripts', array(__CLASS__, 'enqueue'));
+        // Se procesa en la parte pública y no en admin-post.php: UMP redirige a la portada a cualquier
+        // no administrador que pase por wp-admin, y el envío se perdería.
+        add_action('wp_loaded', array(__CLASS__, 'handle'));
+    }
+
+    /** En la página del formulario el estilo se carga en la cabecera (evita el parpadeo sin estilos). */
+    public static function enqueue()
+    {
+        $page_id = (int) IFMIG_Settings::get('form_page_id');
+        if ($page_id && is_page($page_id)) {
+            wp_enqueue_style('ifmig', IFMIG_URL . 'assets/style.css', array(), IFMIG_VERSION);
+        }
     }
 
     /** Campos del formulario: clave => [etiqueta, obligatorio, tipo] */
@@ -75,6 +86,13 @@ class IFMIG_Form
 
         wp_enqueue_style('ifmig', IFMIG_URL . 'assets/style.css', array(), IFMIG_VERSION);
 
+        if (!IFMIG_Settings::user_allowed($uid)) {
+            return '<div class="ifmig-notice">Vous n\'avez aucun cadeau en attente de choix.</div>';
+        }
+        if (!IFMIG_Settings::can_choose($uid)) {
+            return '<div class="ifmig-notice">Le choix du cadeau est réservé aux adhésions actives. Votre adhésion n\'est pas active actuellement.</div>';
+        }
+
         if ($status === 'stock') {
             $out .= '<div class="ifmig-notice ifmig-error">Ce cadeau n\'est malheureusement plus disponible. Veuillez en choisir un autre.</div>';
         } elseif ($status === 'error') {
@@ -92,8 +110,8 @@ class IFMIG_Form
             $chosen = '';
         }
 
-        $out .= '<form class="ifmig-form" method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
-        $out .= '<input type="hidden" name="action" value="' . esc_attr(self::ACTION) . '">';
+        $out .= '<form class="ifmig-form" method="post" action="' . esc_url(IFMIG_Settings::form_url($request->id) ?: get_permalink()) . '">';
+        $out .= '<input type="hidden" name="ifmig_action" value="' . esc_attr(self::ACTION) . '">';
         $out .= '<input type="hidden" name="request_id" value="' . (int) $request->id . '">';
         $out .= wp_nonce_field(self::ACTION . $request->id, '_wpnonce', true, false);
 
@@ -111,21 +129,24 @@ class IFMIG_Form
                 $defs[$key]['desc'] !== '' ? '<span class="ifmig-gift-desc">' . esc_html($defs[$key]['desc']) . '</span>' : ''
             );
         }
-        $out .= '</div></fieldset><fieldset><legend><strong>Adresse de livraison</strong></legend>';
+        $out .= '</div></fieldset><fieldset><legend><strong>Adresse de livraison</strong></legend><div class="ifmig-fields">';
         foreach (self::fields() as $key => $def) {
             $out .= sprintf(
                 '<div class="ifmig-row"><label for="ifmig-%1$s">%2$s%3$s</label><input type="text" id="ifmig-%1$s" name="%1$s" value="%4$s" %5$s></div>',
-                esc_attr($key), esc_html($def[0]), $def[1] ? ' *' : '', esc_attr($values[$key] ?? ''), $def[1] ? 'required' : ''
+                esc_attr($key), esc_html($def[0]), $def[1] ? '<span class="ifmig-required">*</span>' : '', esc_attr($values[$key] ?? ''), $def[1] ? 'required' : ''
             );
         }
-        $out .= '</fieldset>';
-        $out .= '<p class="ifmig-row"><label><input type="checkbox" name="consent" value="1" required> J\'accepte que ces données soient utilisées uniquement pour l\'envoi de mon cadeau. *</label></p>';
-        $out .= '<p><button type="submit">Valider mon choix</button></p></form>';
+        $out .= '</div></fieldset>';
+        $out .= '<p class="ifmig-consent"><label><input type="checkbox" name="consent" value="1" required> J\'accepte que ces données soient utilisées uniquement pour l\'envoi de mon cadeau.<span class="ifmig-required">*</span></label></p>';
+        $out .= '<p class="ifmig-submit"><button type="submit">Valider mon choix</button></p></form>';
         return $out;
     }
 
     public static function handle()
     {
+        if (!isset($_POST['ifmig_action']) || $_POST['ifmig_action'] !== self::ACTION) {
+            return;
+        }
         if (!is_user_logged_in()) {
             wp_die('Accès refusé.', '', array('response' => 403));
         }
@@ -152,7 +173,7 @@ class IFMIG_Form
             exit;
         }
 
-        $request = IFMIG_DB::get_pending_for_user($uid, $id);
+        $request = IFMIG_Settings::can_choose($uid) ? IFMIG_DB::get_pending_for_user($uid, $id) : null;
         $result  = $request ? IFMIG_DB::save_choice($id, $uid, $data + array('gift_key' => $gift)) : 'fail';
         if ($result !== 'ok') {
             // Se conservan los datos escritos para no obligar a rellenar de nuevo.
