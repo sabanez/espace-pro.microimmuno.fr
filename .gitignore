@@ -23,3 +23,6 @@ wp-config.php
 # Basura del sistema / shell
 .DS_Store
 .bash_history
+
+# Plugin de terceros de pago (Ultimate Membership Pro): no se versiona
+/wp-content/plugins/indeed-membership-pro/
