@@ -1,0 +1,69 @@
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: Ultimate Membership Pro Addon - Redirect Back\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2022-04-13 13:41+0000\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: \n"
+"Language: \n"
+"Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Generator: Loco https://localise.biz/\n"
+"X-Loco-Version: 2.6.1; wp-5.9.3\n"
+"X-Domain: ump_rb"
+
+#: views/admin.php:10
+msgid " Integration"
+msgstr ""
+
+#: views/admin.php:10
+msgid "Activate/Hold "
+msgstr ""
+
+#. Author URI of the plugin
+msgid "https://www.wpindeed.com"
+msgstr ""
+
+#. URI of the plugin
+msgid "https://www.wpindeed.com/"
+msgstr ""
+
+#: views/admin.php:11
+msgid ""
+"Once this extension activated, default redirection after login or register "
+"process will be changed and will redirect the user to previous page where "
+"access have been restricted for a visitor."
+msgstr ""
+
+#: classes/admin/Main.php:33
+msgid "Redirect Back"
+msgstr ""
+
+#: classes/admin/Main.php:37
+msgid ""
+"Redirect members to previous restricted page after Login or Register step"
+msgstr ""
+
+#: views/admin.php:21
+msgid "Save Changes"
+msgstr ""
+
+#. Name of the plugin
+msgid "Ultimate Membership Pro Addon - Redirect Back"
+msgstr ""
+
+#. Description of the plugin
+msgid ""
+"With Redirect Back addon users will be redirected to the previous page after "
+"they have logged in or register on the website. If an unregistered user "
+"access a restricted page he will be redirected to a default redirected page. "
+"After login he will be redirected on the page he accessed initially."
+msgstr ""
+
+#. Author of the plugin
+msgid "WPIndeed"
+msgstr ""

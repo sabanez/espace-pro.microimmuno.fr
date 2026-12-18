@@ -1,0 +1,14 @@
+{
+  "require": {
+    "php": ">=5.5"
+  },
+  "autoload": {
+    "psr-4": {
+	  "UmpRb\\": "classes/",
+	  "UmpRb\\Admin\\": "classes/admin/"
+	}
+  },
+  "config": {
+    "autoloader-suffix": "UmpRb"
+  }
+}

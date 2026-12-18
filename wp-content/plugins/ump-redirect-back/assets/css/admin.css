@@ -1,0 +1,13 @@
+.fa-ump_rb-ihc:before {
+    content: "\f0e2";
+}
+.ump-rb-label{
+    display: inline-block;
+    width: 20%;
+}
+.ump-rb-level-item{
+    margin-bottom: 5px;
+}
+.iump-ump_rb-box{
+    background-color: #53ba73 !important
+}
